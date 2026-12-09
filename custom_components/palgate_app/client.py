@@ -94,6 +94,9 @@ class Gate:
     device_id: str
     output: int
     name: str
+    model: str | None = None
+    firmware: str | None = None
+    output_disabled: bool | None = None
 
     @property
     def unique_id(self) -> str:
@@ -256,7 +259,25 @@ class PalGateClient:
                 if match and permitted is True:
                     output = int(match[1])
                     name = device.get(f"customName{output}") or device.get(f"name{output}") or device_id
-                    gates.append(Gate(device_id, output, str(name)))
+                    model = device.get("model")
+                    version = device.get("versionNum")
+                    disabled = device.get(f"output{output}Disabled")
+                    gates.append(
+                        Gate(
+                            device_id,
+                            output,
+                            str(name),
+                            model=model if isinstance(model, str) and 0 < len(model) <= 64 else None,
+                            firmware=(
+                                str(version)
+                                if isinstance(version, (int, float, str))
+                                and not isinstance(version, bool)
+                                and 0 < len(str(version)) <= 32
+                                else None
+                            ),
+                            output_disabled=disabled if isinstance(disabled, bool) else None,
+                        )
+                    )
         return gates
 
     async def open_gate(self, gate: Gate) -> None:

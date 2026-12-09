@@ -61,9 +61,7 @@ class PalGateAppConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self._client
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> FlowResult:
-        return self.async_show_menu(
-            step_id="user", menu_options=["import_file", "import_session", "sms"]
-        )
+        return self.async_show_menu(step_id="user", menu_options=["import_file", "import_session", "sms"])
 
     async def async_step_reauth(self, entry_data: dict[str, Any]) -> FlowResult:
         return await self.async_step_user()

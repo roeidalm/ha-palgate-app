@@ -22,7 +22,7 @@ from .client import (
     RateLimited,
     RequestTimedOut,
 )
-from .const import DOMAIN
+from .const import DOMAIN, EVENT_COMMAND_RESULT
 
 _LOGGER = logging.getLogger(__name__)
 # Short user-facing outcomes. Activity already displays the local event time;
@@ -70,7 +70,8 @@ class PalGateEntity(Entity):
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, gate.device_id)},
             manufacturer="PAL Electronics",
-            model="PalGate controller",
+            model=gate.model or "PalGate controller",
+            sw_version=gate.firmware,
             name=gate.name,
         )
 
@@ -133,5 +134,18 @@ class PalGateEntity(Entity):
                 _ACTIVITY_MESSAGES[reason],
                 domain=DOMAIN,
                 entity_id=self.entity_id,
+                context=self._context,
+            )
+            self.hass.bus.async_fire(
+                EVENT_COMMAND_RESULT,
+                {
+                    "entity_id": self.entity_id,
+                    "gate_key": self._gate.unique_id,
+                    "confirmed": confirmed,
+                    "reason": reason,
+                    "message": _ACTIVITY_MESSAGES[reason],
+                    "attempted_at": attempted_at,
+                    "duration_ms": duration_ms,
+                },
                 context=self._context,
             )

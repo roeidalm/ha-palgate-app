@@ -43,12 +43,16 @@ def make_entity(client, entity_type=PalGateCover):
 
 
 def activity_data(entity):
-    call = entity.hass.bus.async_fire.call_args
+    call = activity_calls(entity)[-1]
     assert call.args[0] == "logbook_entry"
     data = call.args[1]
     assert data["domain"] == "palgate_app"
     assert data["entity_id"] == entity.entity_id
     return data["message"]
+
+
+def activity_calls(entity):
+    return [call for call in entity.hass.bus.async_fire.call_args_list if call.args[0] == "logbook_entry"]
 
 
 def assert_audit(message, reason, confirmation, before, after):
@@ -73,7 +77,7 @@ async def test_success_is_logged_to_activity_and_logger_for_each_press(caplog, e
     second = activity_data(entity)
     after = datetime.now(UTC)
     assert first == second == "פקודת הפתיחה אושרה בהצלחה"
-    assert entity.hass.bus.async_fire.call_count == 2
+    assert len(activity_calls(entity)) == 2
     assert len(caplog.records) == 2
     assert caplog.records[0].message != caplog.records[1].message
     for message, record in zip((first, second), caplog.records, strict=True):
@@ -115,7 +119,11 @@ async def test_failed_press_logs_fixed_reason_and_no_secret(caplog, error, reaso
     assert re.search(r"[א-ת]", message)
     assert not any(field in message for field in ("confirmed=", "reason=", "attempt_id=", "attempted_at="))
     assert "נפתח בהצלחה" not in message
-    assert entity.hass.bus.async_fire.call_count == 1
+    assert len(activity_calls(entity)) == 1
+    result = entity.hass.bus.async_fire.call_args.args[1]
+    assert result["reason"] == reason
+    assert result["confirmed"] is (False if confirmation == "false" else None)
+    assert result["message"] == message
     assert len(caplog.records) == 1
     assert caplog.records[0].levelno == logging.WARNING
     for secret in (TOKEN, PHONE, GATE.name, GATE.device_id):
@@ -143,7 +151,7 @@ async def test_http_response_is_classified_and_second_press_is_logged_without_se
                 await entity.async_open_cover()
             assert activity_data(entity) == "לחיצה חוזרת נחסמה. לא נשלחה פקודה נוספת"
             assert "reason=local_throttle;" in caplog.records[-1].message
-            assert entity.hass.bus.async_fire.call_count == 2
+            assert len(activity_calls(entity)) == 2
             assert sum(len(v) for v in mock.requests.values()) == 1
     assert TOKEN not in caplog.text
     assert PHONE not in caplog.text
@@ -157,7 +165,7 @@ async def test_interrupted_command_keeps_unknown_outcome_and_propagates_cancella
     assert message == "הבקשה הופסקה. לא התקבל אישור לפתיחה"
     assert "reason=interrupted;" in caplog.text
     assert "confirmed=unknown;" in caplog.text
-    assert entity.hass.bus.async_fire.call_count == 1
+    assert len(activity_calls(entity)) == 1
 
 
 async def test_timeout_activity_explains_uncertainty_without_technical_details():

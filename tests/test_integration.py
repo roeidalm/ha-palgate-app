@@ -132,7 +132,7 @@ async def test_restart_restores_session_without_sms(monkeypatch):
 
     from custom_components.palgate_app.client import BASE_URL
 
-    entry = SimpleNamespace(data={"phone": PHONE, "session_token": TOKEN})
+    entry = SimpleNamespace(data={"phone": PHONE, "session_token": TOKEN}, async_on_unload=MagicMock())
     hass = SimpleNamespace(
         config_entries=SimpleNamespace(
             async_forward_entry_setups=AsyncMock(),

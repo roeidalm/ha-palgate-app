@@ -181,3 +181,37 @@ async def test_open_uses_requested_output_and_one_request(client):
         assert key[1].query["outputNum"] == "2"
         assert key[1].query["openBy"] == "100"
         assert sum(len(v) for v in mock.requests.values()) == 1
+
+
+async def test_device_metadata_is_allowlisted_and_preserves_missing_values(client):
+    with aioresponses() as mock:
+        mock.get(
+            f"{BASE_URL}/devices",
+            payload={
+                "devices": [
+                    {
+                        "id": GATE.device_id,
+                        "output1": True,
+                        "model": "Test controller",
+                        "versionNum": 123.5,
+                        "output1Disabled": False,
+                        "key": TOKEN,
+                        "address": "Private address",
+                    },
+                    {
+                        "id": "TEST2",
+                        "output1": True,
+                        "model": {},
+                        "versionNum": True,
+                        "output1Disabled": "false",
+                    },
+                ]
+            },
+        )
+        gates = await client.get_gates()
+        assert gates[0].model == "Test controller"
+        assert gates[0].firmware == "123.5"
+        assert gates[0].output_disabled is False
+        assert gates[1].model is None and gates[1].firmware is None and gates[1].output_disabled is None
+        assert not hasattr(gates[0], "key")
+        assert not hasattr(gates[0], "address")

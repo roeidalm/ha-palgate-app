@@ -1,0 +1,23 @@
+test_feedback:
+  name: בדיקת הודעות ללא פתיחת שער
+  description: מציג הודעת הדגמה בדפדפן המחובר, בלי להפעיל את השער ובלי לשנות את יומן הפעילות או חיישני הפעולה האחרונה.
+  fields:
+    entity_id:
+      name: ישות PalGate
+      required: true
+      selector:
+        entity:
+          integration: palgate_app
+          domain:
+            - cover
+            - button
+    result:
+      name: סוג ההודעה
+      default: success
+      selector:
+        select:
+          options:
+            - value: success
+              label: הודעת הצלחה לדוגמה
+            - value: failure
+              label: הודעת כישלון לדוגמה
