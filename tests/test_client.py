@@ -8,12 +8,15 @@ from custom_components.palgate_app.client import (
     BASE_URL,
     AppSession,
     CannotConnect,
+    CommandNotConfirmed,
+    CommandThrottled,
     Gate,
     InvalidAuth,
     PalGateClient,
     PalGateError,
     PermissionDenied,
     RateLimited,
+    RequestTimedOut,
 )
 
 PHONE = "972500000000"
@@ -122,10 +125,48 @@ async def test_different_account_in_login_response_rejected(client):
 async def test_physical_action_timeout_is_never_retried(client):
     with aioresponses() as mock:
         mock.get(re.compile(re.escape(BASE_URL) + r"/device/.*/open-gate.*"), exception=TimeoutError())
-        with pytest.raises(CannotConnect):
+        with pytest.raises(RequestTimedOut):
             await client.open_gate(GATE)
-        with pytest.raises(PalGateError, match="Wait"):
+        with pytest.raises(CommandThrottled, match="Wait"):
             await client.open_gate(GATE)
+        assert sum(len(v) for v in mock.requests.values()) == 1
+
+
+@pytest.mark.parametrize(
+    "payload,reason,confirmed",
+    [
+        ({"confirmed": False}, "not_confirmed", False),
+        ({}, "invalid_confirmation", None),
+        ({"confirmed": None}, "invalid_confirmation", None),
+        ({"confirmed": 1}, "invalid_confirmation", None),
+        ({"confirmed": 0}, "invalid_confirmation", None),
+        ({"confirmed": "true"}, "invalid_confirmation", None),
+        ({"confirmed": []}, "invalid_confirmation", None),
+        ({"confirmed": {}}, "invalid_confirmation", None),
+        ({"confirmed": False, "groupViolation": True}, "group_violation", False),
+        ({"confirmed": False, "timerEvent": True}, "timer_event", False),
+        ({"groupViolation": True}, "group_violation", None),
+        ({"timerEvent": True}, "timer_event", None),
+        ({"confirmed": False, "groupViolation": "true", "timerEvent": 1}, "not_confirmed", False),
+    ],
+)
+async def test_unconfirmed_response_is_rejected_without_retry(client, payload, reason, confirmed):
+    with aioresponses() as mock:
+        mock.get(re.compile(re.escape(BASE_URL) + r"/device/.*/open-gate.*"), payload=payload)
+        with pytest.raises(CommandNotConfirmed) as exc:
+            await client.open_gate(GATE)
+        assert exc.value.reason == reason
+        assert exc.value.confirmed is confirmed
+        assert sum(len(v) for v in mock.requests.values()) == 1
+
+
+async def test_explicit_confirmation_takes_precedence_over_other_flags(client):
+    with aioresponses() as mock:
+        mock.get(
+            re.compile(re.escape(BASE_URL) + r"/device/.*/open-gate.*"),
+            payload={"confirmed": True, "groupViolation": True, "timerEvent": True},
+        )
+        await client.open_gate(GATE)
         assert sum(len(v) for v in mock.requests.values()) == 1
 
 

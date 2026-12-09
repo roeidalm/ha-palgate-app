@@ -32,6 +32,29 @@ class CannotConnect(PalGateError):
     """A transient network/server failure."""
 
 
+class RequestTimedOut(CannotConnect):
+    """The request timed out; a physical command's outcome remains unknown."""
+
+
+class CommandThrottled(PalGateError):
+    """A repeated local press was blocked without sending another command."""
+
+
+class CommandNotConfirmed(PalGateError):
+    """The server response did not explicitly confirm this command."""
+
+    def __init__(self, reason: str, confirmed: bool | None = None) -> None:
+        messages = {
+            "group_violation": "PalGate reported a group restriction without confirming the command",
+            "timer_event": "PalGate reported a timer event without confirming the command",
+            "not_confirmed": "PalGate did not confirm the gate command; physical outcome is unknown",
+            "invalid_confirmation": "PalGate returned no valid confirmation; physical outcome is unknown",
+        }
+        self.reason = reason if reason in messages else "invalid_confirmation"
+        self.confirmed = confirmed
+        super().__init__(messages[self.reason])
+
+
 class InvalidAuth(PalGateError):
     """The session or verification code was rejected."""
 
@@ -119,7 +142,9 @@ class PalGateClient:
                     payload = await response.json(content_type=None)
                 except (ValueError, UnicodeError):
                     payload = {}
-        except (aiohttp.ClientError, TimeoutError):
+        except TimeoutError:
+            raise RequestTimedOut("PalGate request timed out; the command outcome may be unknown") from None
+        except aiohttp.ClientError:
             raise CannotConnect("Could not reach PalGate") from None
         if status == 429:
             raise RateLimited("PalGate rate limit reached; wait before retrying")
@@ -241,11 +266,20 @@ class PalGateClient:
         async with self._open_lock:
             now = time.monotonic()
             if now - self._last_open.get(gate.unique_id, float("-inf")) < 3:
-                raise PalGateError("Wait a few seconds before sending another gate pulse")
+                raise CommandThrottled("Wait a few seconds before sending another gate pulse")
             self._last_open[gate.unique_id] = now
-            await self._request(
+            payload = await self._request(
                 "GET",
                 f"device/{gate.device_id}/open-gate",
                 authenticated=True,
                 params={"openBy": 100, "outputNum": gate.output, "rn": secrets.token_hex(4)},
             )
+            if payload.get("confirmed") is True:
+                return
+            confirmation = False if payload.get("confirmed") is False else None
+            if payload.get("groupViolation") is True:
+                raise CommandNotConfirmed("group_violation", confirmation)
+            if payload.get("timerEvent") is True:
+                raise CommandNotConfirmed("timer_event", confirmation)
+            reason = "not_confirmed" if confirmation is False else "invalid_confirmation"
+            raise CommandNotConfirmed(reason, confirmation)

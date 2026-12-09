@@ -100,6 +100,7 @@ async def test_reauth_cannot_change_account():
 async def test_cover_has_no_invented_position_and_no_close():
     entry = SimpleNamespace(runtime_data=SimpleNamespace(client=SimpleNamespace(open_gate=AsyncMock())))
     gate = PalGateCover(entry, Gate("4G123456789", 1, "Gate"))
+    gate.hass = MagicMock()
     assert gate.is_closed is None
     assert gate.supported_features == CoverEntityFeature.OPEN
     await gate.async_open_cover()
