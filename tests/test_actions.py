@@ -72,13 +72,15 @@ async def test_success_is_logged_to_activity_and_logger_for_each_press(caplog, e
     await action()
     second = activity_data(entity)
     after = datetime.now(UTC)
-    assert first != second
+    assert first == second == "פקודת הפתיחה אושרה בהצלחה"
     assert entity.hass.bus.async_fire.call_count == 2
     assert len(caplog.records) == 2
+    assert caplog.records[0].message != caplog.records[1].message
     for message, record in zip((first, second), caplog.records, strict=True):
-        assert_audit(message, "confirmed", "true", before, after)
-        assert "physical gate position is not verified" in message
-        assert message in record.message
+        assert_audit(record.message, "confirmed", "true", before, after)
+        assert "physical gate position is not verified" in record.message
+        assert "confirmed=" not in message
+        assert "attempt_id=" not in message
         assert record.levelno == logging.INFO
         assert GATE.device_id not in record.message
         assert GATE.name not in record.message
@@ -107,11 +109,15 @@ async def test_failed_press_logs_fixed_reason_and_no_secret(caplog, error, reaso
     with pytest.raises(HomeAssistantError) as exc:
         await entity.async_open_cover()
     message = activity_data(entity)
-    assert_audit(message, reason, confirmation, before, datetime.now(UTC))
+    assert_audit(caplog.records[0].message, reason, confirmation, before, datetime.now(UTC))
+    assert str(exc.value) == message
+    assert len(message) < 80
+    assert re.search(r"[א-ת]", message)
+    assert not any(field in message for field in ("confirmed=", "reason=", "attempt_id=", "attempted_at="))
+    assert "נפתח בהצלחה" not in message
     assert entity.hass.bus.async_fire.call_count == 1
     assert len(caplog.records) == 1
     assert caplog.records[0].levelno == logging.WARNING
-    assert message in caplog.text
     for secret in (TOKEN, PHONE, GATE.name, GATE.device_id):
         assert secret not in message + caplog.text + str(exc.value)
     if reason == "invalid_auth":
@@ -129,23 +135,33 @@ async def test_http_response_is_classified_and_second_press_is_logged_without_se
                 re.compile(re.escape(BASE_URL) + r"/device/.*/open-gate.*"),
                 payload={"confirmed": False, "groupViolation": True, "msg": TOKEN + PHONE},
             )
-            with pytest.raises(HomeAssistantError, match="group restriction"):
+            with pytest.raises(HomeAssistantError, match="מגבלת הרשאה בקבוצה"):
                 await entity.async_open_cover()
-            assert "reason=group_violation;" in activity_data(entity)
-            with pytest.raises(HomeAssistantError, match="blocked locally"):
+            assert activity_data(entity) == "הפתיחה לא אושרה בגלל מגבלת הרשאה בקבוצה"
+            assert "reason=group_violation;" in caplog.records[-1].message
+            with pytest.raises(HomeAssistantError, match="לחיצה חוזרת נחסמה"):
                 await entity.async_open_cover()
-            assert "reason=local_throttle;" in activity_data(entity)
+            assert activity_data(entity) == "לחיצה חוזרת נחסמה. לא נשלחה פקודה נוספת"
+            assert "reason=local_throttle;" in caplog.records[-1].message
             assert entity.hass.bus.async_fire.call_count == 2
             assert sum(len(v) for v in mock.requests.values()) == 1
     assert TOKEN not in caplog.text
     assert PHONE not in caplog.text
 
 
-async def test_interrupted_command_keeps_unknown_outcome_and_propagates_cancellation():
+async def test_interrupted_command_keeps_unknown_outcome_and_propagates_cancellation(caplog):
     _, entity = make_entity(SimpleNamespace(open_gate=AsyncMock(side_effect=asyncio.CancelledError())))
     with pytest.raises(asyncio.CancelledError):
         await entity.async_open_cover()
     message = activity_data(entity)
-    assert "reason=interrupted;" in message
-    assert "confirmed=unknown;" in message
+    assert message == "הבקשה הופסקה. לא התקבל אישור לפתיחה"
+    assert "reason=interrupted;" in caplog.text
+    assert "confirmed=unknown;" in caplog.text
     assert entity.hass.bus.async_fire.call_count == 1
+
+
+async def test_timeout_activity_explains_uncertainty_without_technical_details():
+    _, entity = make_entity(SimpleNamespace(open_gate=AsyncMock(side_effect=RequestTimedOut())))
+    with pytest.raises(HomeAssistantError):
+        await entity.async_open_cover()
+    assert activity_data(entity) == "לא התקבלה תשובה בזמן. לא ניתן לדעת אם פקודת הפתיחה בוצעה"

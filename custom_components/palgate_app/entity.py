@@ -25,6 +25,24 @@ from .client import (
 from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
+# Short user-facing outcomes. Activity already displays the local event time;
+# request identifiers and diagnostic fields belong in the system log only.
+_ACTIVITY_MESSAGES = {
+    "confirmed": "פקודת הפתיחה אושרה בהצלחה",
+    "invalid_auth": "ההתחברות ל־PalGate פגה. יש להתחבר מחדש",
+    "group_violation": "הפתיחה לא אושרה בגלל מגבלת הרשאה בקבוצה",
+    "timer_event": "לא התקבל אישור לפתיחה מ־PalGate",
+    "not_confirmed": "PalGate לא אישר את פקודת הפתיחה",
+    "invalid_confirmation": "לא התקבל אישור תקין לפתיחה מ־PalGate",
+    "local_throttle": "לחיצה חוזרת נחסמה. לא נשלחה פקודה נוספת",
+    "rate_limited": "בוצעו יותר מדי בקשות. יש להמתין לפני ניסיון נוסף",
+    "permission_denied": "אין לחשבון הרשאה לפתוח את השער",
+    "timeout": "לא התקבלה תשובה בזמן. לא ניתן לדעת אם פקודת הפתיחה בוצעה",
+    "network_error": "שגיאת תקשורת עם PalGate. לא התקבל אישור לפתיחה",
+    "api_error": "PalGate דחה את בקשת הפתיחה",
+    "unexpected_error": "אירעה שגיאה. לא התקבל אישור לפתיחה",
+    "interrupted": "הבקשה הופסקה. לא התקבל אישור לפתיחה",
+}
 _FAILURE_MESSAGES = {
     "invalid_auth": "PalGate authentication expired; sign in again",
     "group_violation": "PalGate reported a group restriction",
@@ -85,10 +103,10 @@ class PalGateEntity(Entity):
                 reason = "network_error"
             else:
                 reason = "api_error"
-            raise HomeAssistantError(_FAILURE_MESSAGES[reason]) from None
+            raise HomeAssistantError(_ACTIVITY_MESSAGES[reason]) from None
         except Exception:
             reason = "unexpected_error"
-            raise HomeAssistantError(_FAILURE_MESSAGES[reason]) from None
+            raise HomeAssistantError(_ACTIVITY_MESSAGES[reason]) from None
         finally:
             duration_ms = round((time.monotonic() - started) * 1000)
             confirmation = "unknown" if confirmed is None else str(confirmed).lower()
@@ -111,8 +129,8 @@ class PalGateEntity(Entity):
             )
             async_log_entry(
                 self.hass,
-                "PalGate command",
-                message,
+                "PalGate",
+                _ACTIVITY_MESSAGES[reason],
                 domain=DOMAIN,
                 entity_id=self.entity_id,
                 context=self._context,
