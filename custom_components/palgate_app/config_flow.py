@@ -7,10 +7,17 @@ from typing import Any
 
 import voluptuous as vol
 from homeassistant import config_entries
+from homeassistant.components.file_upload import process_uploaded_file
 from homeassistant.config_entries import SOURCE_REAUTH
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
+from homeassistant.helpers.selector import (
+    FileSelector,
+    FileSelectorConfig,
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+)
 
 from .client import (
     AppSession,
@@ -33,6 +40,14 @@ from .const import (
 from .protocol import normalize_phone
 
 
+def _read_uploaded_session(hass, file_id: str) -> str:
+    """Read a small private upload and let Home Assistant remove it afterwards."""
+    with process_uploaded_file(hass, file_id) as path:
+        if path.stat().st_size > 16384:
+            raise ValueError("Session file is too large")
+        return path.read_text(encoding="utf-8")
+
+
 class PalGateAppConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
@@ -46,7 +61,9 @@ class PalGateAppConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self._client
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> FlowResult:
-        return self.async_show_menu(step_id="user", menu_options=["import_session", "sms"])
+        return self.async_show_menu(
+            step_id="user", menu_options=["import_file", "import_session", "sms"]
+        )
 
     async def async_step_reauth(self, entry_data: dict[str, Any]) -> FlowResult:
         return await self.async_step_user()
@@ -99,6 +116,27 @@ class PalGateAppConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         TextSelectorConfig(type=TextSelectorType.PASSWORD, multiline=False)
                     ),
                 }
+            ),
+            errors=errors,
+        )
+
+    async def async_step_import_file(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            try:
+                raw = await self.hass.async_add_executor_job(
+                    _read_uploaded_session, self.hass, user_input["session_file"]
+                )
+                result = await self.async_step_import_session({CONF_SESSION_JSON: raw})
+                if result["type"] != "form":
+                    return result
+                errors = result.get("errors", {})
+            except (OSError, ValueError, KeyError, TypeError):
+                errors["base"] = "invalid_session"
+        return self.async_show_form(
+            step_id="import_file",
+            data_schema=vol.Schema(
+                {vol.Required("session_file"): FileSelector(FileSelectorConfig(accept=".json"))}
             ),
             errors=errors,
         )

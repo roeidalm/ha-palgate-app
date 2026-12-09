@@ -3,10 +3,11 @@
   "name": "PalGate App Session",
   "codeowners": ["@roeidalm"],
   "config_flow": true,
+  "dependencies": ["file_upload"],
   "documentation": "https://github.com/roeidalm/ha-palgate-app",
   "integration_type": "hub",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/roeidalm/ha-palgate-app/issues",
   "requirements": [],
-  "version": "0.1.0"
+  "version": "0.1.1"
 }

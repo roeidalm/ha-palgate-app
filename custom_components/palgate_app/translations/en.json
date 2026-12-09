@@ -6,7 +6,8 @@
         "title": "Connect to PalGate",
         "menu_options": {
           "import_session": "Use the existing PalGate app session",
-          "sms": "Sign in by SMS (when supported by PalGate)"
+          "sms": "Sign in by SMS (when supported by PalGate)",
+          "import_file": "Import private session file"
         }
       },
       "import_session": {
@@ -30,6 +31,13 @@
         "description": "Enter the code PalGate sent you.",
         "data": {
           "code": "SMS verification code"
+        }
+      },
+      "import_file": {
+        "title": "Import app session file",
+        "description": "Choose your private session JSON file. The temporary upload is removed after reading; the credentials are saved in the integration settings.",
+        "data": {
+          "session_file": "Session JSON file"
         }
       }
     },
