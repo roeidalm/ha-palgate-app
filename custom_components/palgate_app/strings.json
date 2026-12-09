@@ -1,0 +1,61 @@
+{
+  "title": "PalGate App Session",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to PalGate",
+        "menu_options": {
+          "import_session": "Use the existing PalGate app session",
+          "sms": "Sign in by SMS (when supported by PalGate)"
+        }
+      },
+      "import_session": {
+        "title": "Use your existing app session",
+        "description": "Paste the private JSON for your own authenticated SMS app session. Importing reuses that session without registering a linked device. Treat this file as a password.",
+        "data": {
+          "session_json": "App session JSON"
+        }
+      },
+      "sms": {
+        "title": "Sign in by SMS",
+        "description": "Use your PalGate phone number. Signing in may replace the current app session. If PalGate requires verification in its official app, use the session import instead.",
+        "data": {
+          "phone": "Phone number including country calling code",
+          "country": "Two-letter country code",
+          "acknowledge_session_replacement": "I understand this may replace my existing app session"
+        }
+      },
+      "code": {
+        "title": "Verify your number",
+        "description": "Enter the code PalGate sent you.",
+        "data": {
+          "code": "SMS verification code"
+        }
+      }
+    },
+    "error": {
+      "invalid_phone": "Enter a valid number and two-letter country code.",
+      "invalid_session": "Import a valid app session (token type 0).",
+      "invalid_auth": "This app session has expired or was rejected.",
+      "invalid_code": "The verification code is invalid or expired.",
+      "cannot_connect": "Could not reach PalGate. Try again later.",
+      "rate_limited": "PalGate asked you to wait. Try again later.",
+      "request_failed": "PalGate could not complete the request."
+    },
+    "abort": {
+      "already_configured": "This PalGate account is already configured.",
+      "no_gates": "The account has no supported gates.",
+      "wrong_account": "Use the same PalGate account as the existing entry.",
+      "reauth_successful": "The app session has been updated.",
+      "official_app_required": "PalGate requires verification in its official app. Sign in there, then use the app session import option. No SMS was sent.",
+      "challenge_expired": "Restart setup to request a new code."
+    }
+  },
+  "entity": {
+    "button": {
+      "pulse": {
+        "name": "Gate pulse"
+      }
+    }
+  }
+}

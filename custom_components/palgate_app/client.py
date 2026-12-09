@@ -1,0 +1,251 @@
+"""Async PalGate app client; no linked-device or administrative operations."""
+
+from __future__ import annotations
+
+import asyncio
+import re
+import secrets
+import time
+from dataclasses import dataclass, field
+from typing import Any
+from uuid import uuid4
+
+import aiohttp
+
+from .protocol import (
+    generate_token,
+    login_sms_key,
+    login_start_key,
+    login_verify_key,
+    normalize_phone,
+    validate_session_token,
+)
+
+BASE_URL = "https://api1.pal-es.com/v1/bt"
+
+
+class PalGateError(Exception):
+    """A sanitized vendor error, safe to show without leaking response data."""
+
+
+class CannotConnect(PalGateError):
+    """A transient network/server failure."""
+
+
+class InvalidAuth(PalGateError):
+    """The session or verification code was rejected."""
+
+
+class PermissionDenied(PalGateError):
+    """The account cannot perform the requested action."""
+
+
+class RateLimited(PalGateError):
+    """The vendor asks the client to wait."""
+
+
+class AppVerificationRequired(PalGateError):
+    """The vendor requires a verification step supported by its official app."""
+
+
+@dataclass(repr=False)
+class LoginChallenge:
+    phone: str
+    country: str
+    session_id: str
+    verification_key: str = field(repr=False)
+
+
+@dataclass(frozen=True, repr=False)
+class AppSession:
+    phone: str
+    token: str = field(repr=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "phone", normalize_phone(self.phone))
+        object.__setattr__(self, "token", validate_session_token(self.token))
+
+
+@dataclass(frozen=True)
+class Gate:
+    device_id: str
+    output: int
+    name: str
+
+    @property
+    def unique_id(self) -> str:
+        return f"{self.device_id}_{self.output}"
+
+
+class PalGateClient:
+    def __init__(self, session: aiohttp.ClientSession, credentials: AppSession | None = None) -> None:
+        self._http = session
+        self.credentials = credentials
+        self._clock_offset = 0.0
+        self._open_lock = asyncio.Lock()
+        self._last_open: dict[str, float] = {}
+
+    async def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        authenticated: bool = False,
+        params: dict[str, Any] | None = None,
+        body: dict[str, Any] | None = None,
+        login: bool = False,
+    ) -> dict[str, Any]:
+        headers = {"Accept": "application/json"}
+        if authenticated:
+            if self.credentials is None:
+                raise InvalidAuth("Sign in to PalGate again")
+            headers["x-bt-token"] = generate_token(
+                self.credentials.token,
+                self.credentials.phone,
+                timestamp=int(time.time() + self._clock_offset),
+            )
+        try:
+            async with self._http.request(
+                method,
+                f"{BASE_URL}/{path.lstrip('/')}",
+                params=params,
+                json=body,
+                headers=headers,
+                timeout=aiohttp.ClientTimeout(total=20),
+                allow_redirects=False,
+            ) as response:
+                status = response.status
+                try:
+                    payload = await response.json(content_type=None)
+                except (ValueError, UnicodeError):
+                    payload = {}
+        except (aiohttp.ClientError, TimeoutError):
+            raise CannotConnect("Could not reach PalGate") from None
+        if status == 429:
+            raise RateLimited("PalGate rate limit reached; wait before retrying")
+        if status == 401:
+            raise InvalidAuth("PalGate rejected the session or verification")
+        if status == 403:
+            raise PermissionDenied("PalGate denied this operation for the account")
+        if status >= 500:
+            raise CannotConnect("PalGate is temporarily unavailable")
+        if not isinstance(payload, dict):
+            raise CannotConnect("Unexpected PalGate response")
+        failed = payload.get("err") or payload.get("status") in ("failed", "error")
+        if not 200 <= status < 300 or failed:
+            message = str(payload.get("msg", "")).lower()
+            if login and any(
+                word in message for word in ("attest", "captcha", "integrity", "blocked", "security check")
+            ):
+                raise AppVerificationRequired("Complete sign-in in the official PalGate app")
+            if any(
+                word in message
+                for word in ("permission", "secondary device", "not allowed", "not authorized")
+            ):
+                raise PermissionDenied("PalGate denied this operation for the account")
+            if login:
+                raise InvalidAuth("PalGate rejected the login or verification code")
+            raise PalGateError(f"PalGate request failed (HTTP {status})")
+        return payload
+
+    async def sync_clock(self, phone: str) -> int:
+        before = time.time()
+        payload = await self._request("GET", "un/ts", params={"uid": normalize_phone(phone)})
+        timestamp = payload.get("ts")
+        if not isinstance(timestamp, (int, float)) or isinstance(timestamp, bool):
+            raise CannotConnect("Invalid server clock response")
+        self._clock_offset = timestamp - (before + time.time()) / 2
+        return int(timestamp)
+
+    async def request_sms(self, phone: str, country: str = "IL") -> LoginChallenge:
+        phone = normalize_phone(phone)
+        if not re.fullmatch(r"[A-Z]{2}", country):
+            raise ValueError("Use a two-letter country code")
+        timestamp = await self.sync_clock(phone)
+        session_id = str(uuid4())
+        first = await self._request(
+            "POST",
+            "un/k11",
+            body={"k": login_start_key(timestamp), "s": session_id, "v": 1},
+            login=True,
+        )
+        first_key = first.get("k", "")
+        try:
+            sms_key = login_sms_key(first_key)
+        except (TypeError, ValueError) as exc:
+            raise AppVerificationRequired("Unexpected login challenge; use the official app") from exc
+        # Some app versions include an additional environment report when `p`
+        # is present. Do not fabricate one. Let the server decide whether this
+        # ordinary SMS request is accepted; honor a verification refusal.
+        second = await self._request(
+            "POST",
+            f"un/verify/start/{phone}",
+            params={"countryCode": country, "os": "android"},
+            body={"k": sms_key, "s": session_id, "v": 1, "type": "sms"},
+            login=True,
+        )
+        try:
+            key = login_verify_key(first_key, second["k"])
+            canonical_phone = normalize_phone(second.get("pn", phone))
+        except (KeyError, TypeError, ValueError) as exc:
+            raise CannotConnect("Invalid SMS challenge response") from exc
+        if canonical_phone != phone:
+            raise InvalidAuth("PalGate returned a different account")
+        return LoginChallenge(phone, country, session_id, key)
+
+    async def verify_sms(self, challenge: LoginChallenge, code: str) -> AppSession:
+        if not re.fullmatch(r"[0-9]{4,8}", code):
+            raise ValueError("Enter the numeric SMS verification code")
+        payload = await self._request(
+            "POST",
+            f"un/verify/code/{challenge.phone}",
+            params={"countryCode": challenge.country},
+            body={"k": challenge.verification_key, "code": code, "s": challenge.session_id, "v": 1},
+            login=True,
+        )
+        try:
+            user = payload["user"]
+            phone = normalize_phone(str(user.get("id", challenge.phone)))
+            credentials = AppSession(phone, user["token"])
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            raise CannotConnect("Invalid login response") from exc
+        if phone != challenge.phone:
+            raise InvalidAuth("PalGate returned a different account")
+        self.credentials = credentials
+        return credentials
+
+    async def get_gates(self) -> list[Gate]:
+        payload = await self._request("GET", "devices", authenticated=True)
+        devices = payload.get("devices")
+        if not isinstance(devices, list):
+            raise CannotConnect("Invalid PalGate device list")
+        gates: list[Gate] = []
+        for device in devices:
+            if not isinstance(device, dict):
+                continue
+            device_id = device.get("id")
+            if not isinstance(device_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", device_id):
+                continue
+            for key, permitted in device.items():
+                match = re.fullmatch(r"output([1-9][0-9]*)", key)
+                if match and permitted is True:
+                    output = int(match[1])
+                    name = device.get(f"customName{output}") or device.get(f"name{output}") or device_id
+                    gates.append(Gate(device_id, output, str(name)))
+        return gates
+
+    async def open_gate(self, gate: Gate) -> None:
+        """Send exactly one pulse; never automatically retry a physical action."""
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", gate.device_id) or gate.output < 1:
+            raise ValueError("Invalid gate")
+        async with self._open_lock:
+            now = time.monotonic()
+            if now - self._last_open.get(gate.unique_id, float("-inf")) < 3:
+                raise PalGateError("Wait a few seconds before sending another gate pulse")
+            self._last_open[gate.unique_id] = now
+            await self._request(
+                "GET",
+                f"device/{gate.device_id}/open-gate",
+                authenticated=True,
+                params={"openBy": 100, "outputNum": gate.output, "rn": secrets.token_hex(4)},
+            )
