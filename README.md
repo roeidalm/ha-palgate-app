@@ -56,7 +56,7 @@ gitleaks git --log-opts=HEAD --redact .
 .venv/bin/python scripts/build_release.py
 ```
 
-CI enforces at least **96% combined Python statement/branch coverage** and **96% frontend lines, branches and functions**. A version tag must match the integration manifest. Release publication waits for quality, privacy and security jobs to pass. Use GitHub noreply addresses when committing.
+CI enforces at least **96% combined Python statement/branch coverage** and **96% frontend lines, branches and functions**. To publish, manually run **Checks and release** on `main` with **publish_release** enabled. The version tag and release are created only after quality, privacy and security jobs pass; a failed audit creates neither. Existing versions cannot be overwritten. Use GitHub noreply addresses when committing.
 
 Renovate follows the Arbox Companion policy: one grouped dependency PR, pinned GitHub Actions and manual merges. Python requirements and the CI Renovate validator are included. There are no integration-specific runtime package installs; Home Assistant supplies aiohttp and cryptography.
 

@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from custom_components.palgate_app.const import VERSION
 from scripts import build_release as release
 
 
@@ -68,3 +69,9 @@ def test_real_cli_entrypoint(monkeypatch):
     monkeypatch.setattr(Path, "write_bytes", lambda *args: None)
     # The real builder is safe: it reads only public allowlisted project files.
     runpy.run_path(str(release.__file__), run_name="__main__")
+
+
+def test_frontend_cache_version_matches_manifest():
+    root = Path(release.__file__).resolve().parents[1]
+    manifest = json.loads((root / release.COMPONENT / "manifest.json").read_text())
+    assert VERSION == manifest["version"]

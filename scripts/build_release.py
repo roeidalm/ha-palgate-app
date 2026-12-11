@@ -9,6 +9,7 @@ COMPONENT = "custom_components/palgate_app"
 RELEASE_FILES = (
     "README.md",
     "LICENSE",
+    "SECURITY.md",
     "hacs.json",
     *(
         f"{COMPONENT}/{name}"
