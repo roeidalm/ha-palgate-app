@@ -1,0 +1,25 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "dependencyDashboard": { "enabled": false },
+  "pip_requirements": {
+    "enabled": true,
+    "managerFilePatterns": ["/^requirements_dev\\.txt$/"]
+  },
+  "customManagers": [{
+    "customType": "regex",
+    "managerFilePatterns": ["/^\\.github/workflows/.*\\.ya?ml$/"],
+    "matchStrings": ["--package renovate@(?<currentValue>[0-9.]+)"],
+    "depNameTemplate": "renovate",
+    "datasourceTemplate": "npm"
+  }],
+  "packageRules": [{
+    "matchPackageNames": ["*"],
+    "groupName": "all dependencies",
+    "groupSlug": "all-dependencies",
+    "separateMajorMinor": false,
+    "separateMinorPatch": false,
+    "separateMultipleMajor": false,
+    "automerge": false
+  }]
+}

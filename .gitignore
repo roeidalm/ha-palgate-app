@@ -7,3 +7,9 @@ work/
 .private/
 dist/
 .DS_Store
+.coverage*
+coverage*.json
+coverage*.xml
+htmlcov/
+node_modules/
+*.sarif
