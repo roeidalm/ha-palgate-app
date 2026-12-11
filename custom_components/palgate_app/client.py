@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import asyncio
+import math
 import re
 import secrets
 import time
@@ -89,7 +89,7 @@ class AppSession:
         object.__setattr__(self, "token", validate_session_token(self.token))
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, repr=False)
 class Gate:
     device_id: str
     output: int
@@ -108,7 +108,7 @@ class PalGateClient:
         self._http = session
         self.credentials = credentials
         self._clock_offset = 0.0
-        self._open_lock = asyncio.Lock()
+        self._in_flight: set[str] = set()
         self._last_open: dict[str, float] = {}
 
     async def _request(
@@ -180,7 +180,11 @@ class PalGateClient:
         before = time.time()
         payload = await self._request("GET", "un/ts", params={"uid": normalize_phone(phone)})
         timestamp = payload.get("ts")
-        if not isinstance(timestamp, (int, float)) or isinstance(timestamp, bool):
+        if (
+            not isinstance(timestamp, (int, float))
+            or isinstance(timestamp, bool)
+            or not math.isfinite(timestamp)
+        ):
             raise CannotConnect("Invalid server clock response")
         self._clock_offset = timestamp - (before + time.time()) / 2
         return int(timestamp)
@@ -282,13 +286,19 @@ class PalGateClient:
 
     async def open_gate(self, gate: Gate) -> None:
         """Send exactly one pulse; never automatically retry a physical action."""
-        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", gate.device_id) or gate.output < 1:
+        if (
+            not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", gate.device_id)
+            or type(gate.output) is not int
+            or gate.output < 1
+        ):
             raise ValueError("Invalid gate")
-        async with self._open_lock:
-            now = time.monotonic()
-            if now - self._last_open.get(gate.unique_id, float("-inf")) < 3:
-                raise CommandThrottled("Wait a few seconds before sending another gate pulse")
-            self._last_open[gate.unique_id] = now
+        key = gate.unique_id
+        # Check before the first await: a second press must never queue behind
+        # a slow/timed-out physical command and run later without a fresh press.
+        if key in self._in_flight or time.monotonic() - self._last_open.get(key, float("-inf")) < 3:
+            raise CommandThrottled("Wait a few seconds before sending another gate pulse")
+        self._in_flight.add(key)
+        try:
             payload = await self._request(
                 "GET",
                 f"device/{gate.device_id}/open-gate",
@@ -304,3 +314,6 @@ class PalGateClient:
                 raise CommandNotConfirmed("timer_event", confirmation)
             reason = "not_confirmed" if confirmation is False else "invalid_confirmation"
             raise CommandNotConfirmed(reason, confirmation)
+        finally:
+            self._in_flight.discard(key)
+            self._last_open[key] = time.monotonic()

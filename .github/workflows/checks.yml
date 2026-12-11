@@ -1,0 +1,111 @@
+name: Checks and release
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Tests and 96% coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14.2'
+          cache: pip
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '26'
+      - run: python -m pip install -r requirements_dev.txt
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: python -m pytest --cov --cov-report=term-missing --cov-report=xml -q
+      - name: Frontend production coverage
+        run: >-
+          node --test --experimental-test-coverage
+          --test-coverage-include='custom_components/palgate_app/static/*.mjs'
+          --test-coverage-include-all --test-coverage-lines=96
+          --test-coverage-branches=96 --test-coverage-functions=96
+          tests/test_notifications.mjs
+      - run: python scripts/build_release.py
+      - name: Validate Renovate policy
+        run: npx --yes --package renovate@45.28.5 renovate-config-validator --strict renovate.json
+
+  privacy:
+    name: Secrets and personal data
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14.2'
+      - run: python scripts/check_privacy.py
+      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: 'false'
+
+  security:
+    name: Static and dependency security
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14.2'
+          cache: pip
+      - run: python -m pip install -r requirements_dev.txt
+      - run: bandit -r custom_components scripts -q
+      # Audit the complete installed test environment, including HA's pins.
+      # Do not hide upstream advisories or silently allow failed audits.
+      - run: pip-audit --strict
+
+  release:
+    name: Publish checked release
+    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+    needs: [quality, privacy, security]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14.2'
+      - name: Check tag matches integration version
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          version = json.loads(Path('custom_components/palgate_app/manifest.json').read_text())['version']
+          assert os.environ['RELEASE_TAG'] == f'v{version}', 'Release tag/version mismatch'
+          PY
+      - run: python scripts/build_release.py
+      - run: cd dist && sha256sum palgate_app-*.zip > SHA256SUMS
+      - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
+        with:
+          files: |
+            dist/palgate_app-*.zip
+            dist/SHA256SUMS
+          fail_on_unmatched_files: true
+          generate_release_notes: true

@@ -86,8 +86,15 @@ class PalGateAppConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
-                document = json.loads(user_input[CONF_SESSION_JSON])
-                if not isinstance(document, dict) or document.get("token_type") != 0:
+                raw = user_input[CONF_SESSION_JSON]
+                if not isinstance(raw, str) or len(raw.encode("utf-8")) > 16384:
+                    raise ValueError("Invalid session document size")
+                document = json.loads(raw)
+                if (
+                    not isinstance(document, dict)
+                    or type(document.get("token_type")) is not int
+                    or document["token_type"] != 0
+                ):
                     raise ValueError("Only an authenticated SMS app session is supported")
                 credentials = AppSession(document[CONF_PHONE], document[CONF_SESSION_TOKEN])
                 if self.source != SOURCE_REAUTH:

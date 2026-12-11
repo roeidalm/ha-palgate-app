@@ -11,7 +11,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers.update_coordinator import UpdateFailed
 
 from custom_components.palgate_app.client import Gate, InvalidAuth, PalGateError
-from custom_components.palgate_app.const import EVENT_COMMAND_RESULT, EVENT_FEEDBACK_PREVIEW
+from custom_components.palgate_app.const import EVENT_COMMAND_RESULT, EVENT_FEEDBACK_PREVIEW, VERSION
 from custom_components.palgate_app.coordinator import PalGateMetadataCoordinator
 from custom_components.palgate_app.frontend import (
     async_preview_feedback,
@@ -72,8 +72,14 @@ async def test_only_static_frontend_files_are_served(monkeypatch):
     paths = hass.http.async_register_static_paths.call_args.args[0]
     assert len(paths) == 1
     assert paths[0].path.endswith("/palgate_app/static")
-    assert extra_js.call_args.args[1].endswith("notifications.mjs?v=0.1.4")
+    assert extra_js.call_args.args[1].endswith(f"notifications.mjs?v={VERSION}")
     register.assert_called_once()
+    preview = MagicMock()
+    monkeypatch.setattr("custom_components.palgate_app.frontend.async_preview_feedback", preview)
+    service_callback = hass.services.async_register.call_args.args[2]
+    call = MagicMock()
+    service_callback(call)
+    preview.assert_called_once_with(hass, call)
 
 
 def test_command_sensors_follow_only_their_own_output_and_preserve_unknown_position():
@@ -174,3 +180,22 @@ def test_preview_rejects_other_integrations(monkeypatch):
             ),
         )
     hass.bus.async_fire.assert_not_called()
+
+
+def test_unsubscribe_removes_both_result_and_preview_listeners():
+    hass, connection = MagicMock(), MagicMock()
+    removers = [MagicMock(), MagicMock()]
+    hass.bus.async_listen.side_effect = removers
+    websocket_subscribe_results(hass, connection, {"id": 1})
+    connection.subscriptions.__setitem__.call_args.args[1]()
+    for remove in removers:
+        remove.assert_called_once_with()
+
+
+async def test_new_sensor_without_restored_history_remains_unknown(monkeypatch):
+    monkeypatch.setattr(RestoreSensor, "async_added_to_hass", AsyncMock())
+    sensor = PalGateCommandSensor(SimpleNamespace(), GATE, "result")
+    sensor.hass = MagicMock()
+    sensor.async_get_last_sensor_data = AsyncMock(return_value=None)
+    await sensor.async_added_to_hass()
+    assert sensor.native_value is None

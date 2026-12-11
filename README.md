@@ -1,89 +1,65 @@
-# PalGate App Session ל־Home Assistant
+# PalGate App Session for Home Assistant
 
-אינטגרציה אישית המשתמשת בהתחברות הרגילה של אפליקציית PalGate, מסוג SMS. נועדה לשערים שבהם החשבון מורשה להשתמש באפליקציה, גם כאשר אפשרות המכשירים המקושרים אינה זמינה.
+Control outputs already authorized for your PalGate app account, using a saved SMS app session. Install through HACS as a custom **Integration** repository: [roeidalm/ha-palgate-app](https://github.com/roeidalm/ha-palgate-app).
 
-**מצב נוכחי:** התחברות SMS חיה הושלמה ונשמר סשן מסוג 0. לקוח Python עצמאי השתמש בו וגילה שערים מורשים, ללא מכשיר מקושר וללא תלות באפליקציה או באמולטור בעת השימוש השוטף. 102 בדיקות Python ו־3 בדיקות ממשק עברו מול Home Assistant 2026.2.3, ובהן התאמת חתימת בקשה לפלט המקורי של האפליקציה. בדיקות הפיתוח אינן מפעילות שער אמיתי. המאגר פורסם בשם `roeidalm/ha-palgate-app`. התקנה דרך HACS, ייבוא קובץ סשן וטעינה מחדש ללא SMS נוסף אומתו מול Home Assistant 2026.8.3.
+## Setup
 
-## התחברות חד־פעמית
+1. Install and restart Home Assistant.
+2. Add **PalGate App Session** from Settings → Devices & services.
+3. Import your private session JSON, or try the regular SMS sign-in flow. A new login may replace an existing app login. If the provider requires official-app verification, the integration stops and asks you to use the official app.
+4. Session imports must use this structure, replacing the placeholders locally:
 
-1. משיגים פעם אחת סשן SMS תקין של החשבון. התחברות חדשה עשויה להחליף התחברות קיימת אצל הספק. בפרויקט זה התקבל הסשן באימות SMS רגיל לאחר ניסוי מקומי שאושר במפורש; מגבלותיו מתוארות להלן.
-2. שומרים את פרטי הסשן בקובץ JSON פרטי במבנה הבא, עם ערכים אמיתיים במקום מצייני המקום: `{"phone":"<international phone>","session_token":"<32 hex characters>","token_type":0}`. כלי ייצוא Android מיועד רק לסביבה שבה האפליקציה כבר מחוברת וניתנת לבדיקה.
-3. ב־Home Assistant מוסיפים את **PalGate App Session**, בוחרים **ייבוא קובץ התחברות פרטי** ומעלים את קובץ ה־JSON. אפשר גם להדביק את התוכן במסלול הייבוא החלופי. הקובץ הזמני נמחק מהשרת אחרי הקריאה.
-4. האינטגרציה מאמתת את הסשן ומגלה את השערים שהחשבון שלך מורשה להפעיל. מכאן Home Assistant שומרת את ההתחברות בין הפעלות מחדש.
+```json
+{"phone":"<international phone>","session_token":"<32 hex characters>","token_type":0}
+```
 
-קובץ הייצוא הוא סוד כמו סיסמה. אין להעלות אותו ל־GitHub, לדיסקורד או לדוחות. אחרי הייבוא אפשר למחוק את העותק הזמני. גם גיבויי Home Assistant עשויים להכיל את פרטי ההתחברות. אם PalGate מבטלת את הסשן, האינטגרציה מבקשת אימות מחדש; אין התחייבות שסשן יישאר בתוקף לנצח.
+Only an authenticated SMS session (integer type `0`) is accepted. Uploads are limited to 16 KiB and the temporary upload is removed after processing. Saved credentials survive restarts; reauthentication cannot silently switch accounts.
 
-### סביבת Android מבודדת
+The optional export helpers under `scripts/` read only an already authenticated local PalGate app. They require a debugging-capable environment and local Frida dependencies. They do not request SMS or operate gates. macOS can refuse process access even with administrator privileges; do not repeatedly run the helper with sudo after a refusal.
 
-לאחר ש־macOS דחתה את ייצוא הסשן גם בהרצת מנהל, הוכנה סביבת Android מקומית ונפרדת לצורך ניתוח האפליקציה המקורית. כניסה רגילה באמולטור נדחתה בבדיקת אבטחה. לאחר אישור מפורש לניסיון אחד, שונו זמנית שני שדות בדוח הסביבה במהלך חישובו בתהליך המקומי: זיהוי האמולטור וזיהוי כלי הניתוח. בקשת ה־SMS התקבלה, המשתמש מסר את הקוד והתקבל סשן רגיל. קובצי האפליקציה, TLS והרשאות השער לא שונו. כלי הניסוי אינו נכלל בחבילת ההפצה; האינטגרציה עצמה משתמשת רק בסשן השמור.
+## Controls and feedback
 
-כלי `scripts/export_android_session.py` הוא כלי נפרד לקריאת סשן מאפליקציה שכבר מחוברת. הוא אינו מתחבר בעצמו ואינו מבצע את שינוי דוח הסביבה. התחברות SMS מתוך מסך האינטגרציה עדיין עשויה להידחות בבדיקת האבטחה; המסלול שאומת הוא ייבוא הסשן שנוצר בניסוי והפעלת הלקוח העצמאי איתו.
+- An open-only cover for each permitted output, plus an optional button disabled by default.
+- A short Hebrew success toast after explicit Boolean `confirmed: true`; other responses show a clear failure or unknown-outcome message.
+- Activity entries for every attempt, including failed or locally blocked repeated clicks.
+- Last result, time and duration sensors, plus read-only output configuration. Controller model and firmware appear when available. Metadata refreshes every five minutes.
 
-תמונות המערכת וכלי הבדיקה נשמרים ב־`.private`, אינם נכללים בחבילת ההפצה ואינם מחליפים את האפליקציה או את כלי Android Studio המותקנים במחשב.
+**Confirmation means PalGate accepted the command. It does not verify the physical gate position.** The integration has no position sensor and does not invent open/closed states. Timeouts can leave the physical outcome unknown. Commands are never automatically retried; repeated clicks during an active request and for three seconds after it finishes are blocked.
 
-### מצב כלי הייצוא ב־Mac
+To preview success/failure notifications without sending a command, use **PalGate App Session: בדיקת הודעות ללא פתיחת שער** (`palgate_app.test_feedback`) in Developer tools → Actions. Previewing does not change command history or last-operation sensors. Refresh an already open browser after upgrading frontend feedback.
 
-במחשב שנבדק, macOS דחתה את הגישה לתהליך PalGate גם כאשר המשתמש הפעיל את הכלי עם `sudo`. אין לחזור על ניסיון זה: הרשאת מנהל לבדה אינה מספיקה לאפליקציה המותקנת. הכלי נשמר לצורכי תיעוד ובדיקה בסביבה שמאפשרת דיבוג. אין מסלול ייצוא פעיל מאומת במחשב זה.
+## Privacy
 
-אם מערכת ההפעלה דוחה גישה, הכלי עוצר בלי לייצא פרטים ומציג הודעה מפורשת. אין צורך להזין סיסמת Mac בצ׳אט.
+Treat the session file and Home Assistant backups like passwords. Never upload them to GitHub or issue reports. The integration needs the phone and session token in Home Assistant's private configuration storage; imported temporary uploads are deleted after reading.
 
-## התקנה
+Diagnostic logs contain fixed outcomes, timestamps, duration and random attempt identifiers. They exclude account credentials, gate names, controller identifiers, raw vendor responses and entity IDs that might contain addresses. Home Assistant's private Activity and device UI retain their entity associations.
 
-להתקנה מקומית, מעתיקים את `custom_components/palgate_app` לתיקיית `custom_components` של Home Assistant, מפעילים מחדש ומוסיפים את האינטגרציה דרך הגדרות → מכשירים ושירותים.
+Release ZIPs use an explicit public-file allowlist, reject symlinks and have deterministic metadata. CI checks tracked files and commit email privacy, scans Git history for secrets, runs static security analysis and audits the complete test environment. Tests use synthetic credentials and block unmocked HTTP access. A scan cannot erase previously copied public data or guarantee that every possible identifier format is recognized.
 
-הפרויקט כולל מבנה `custom_components`, קובץ `hacs.json` ואייקונים. ניתן להוסיף את [המאגר ב־GitHub](https://github.com/roeidalm/ha-palgate-app) ב־HACS כמקור מותאם אישית מסוג Integration. קובץ ZIP מקומי בפני עצמו אינו רישום ב־HACS.
+See [SECURITY.md](SECURITY.md) for the current upstream dependency audit status.
 
-## שימוש
+## Development and release checks
 
-- לכל יציאה שהחשבון מורשה להפעיל נוצרת ישות `cover` עם פעולת פתיחה בלבד.
-- מצב פתוח/סגור נשאר לא ידוע: לא מציגים מצב משוער כאילו נמדד.
-- כפתור פולס נוסף זמין כישות כבויה כברירת מחדל, למי שמעדיף כפתור באוטומציה.
-- הפעולה שולחת פולס יחיד, כמו האפליקציה. אין ניסיון חוזר אוטומטי אחרי שגיאת רשת, ולחיצות חוזרות סמוכות נחסמות לשלוש שניות.
-- רשימת השערים נטענת בעת הגדרת האינטגרציה. אחרי שינוי ההרשאות או הוספת שער יש לטעון אותה מחדש.
-- אין פעולות מנהל, שינוי הרשאות, שינוי מצב ממסר או תמיכה בשערי Bluetooth בלבד.
-
-פעולת `cover.open_cover` על ישות השער מאפשרת להפעיל אותו מתוך כרטיס, סקריפט או אוטומציה. יש להתייחס לפולס כפי שמתייחסים ללחיצה באפליקציה: התגובה בפועל תלויה בבקר השער ובמצבו באותו רגע.
-
-### משוב ולוגים — גרסה 0.1.4
-
-הפקודה נחשבת מאושרת רק אם תשובת PalGate מכילה `confirmed: true` כערך בוליאני. `false`, שדה חסר או ערך מסוג אחר מציגים שגיאה. גם אישור מפורש מתייחס לפקודה בלבד; הוא אינו מדידה שהשער זז או נפתח פיזית.
-
-כל לחיצה על ישות הפתיחה או על הכפתור הנוסף נרשמת ב־**יומן הפעילות / Activity** של הישות בהודעה קצרה בעברית. הצלחה מוצגת כ־**״פקודת הפתיחה אושרה בהצלחה״**; כישלון מוצג עם הסבר ברור. Home Assistant מציג את שעת האירוע בזמן המקומי. כדי לראות את הרשומות פותחים את הישות או המכשיר ואת יומן הפעילות שלו. הרשומות נשמרות בהתאם להגדרות היומן וה־Recorder המקומיות. רשומות היסטוריות מגרסאות קודמות נשארות בנוסח המקורי.
-
-סיבות הכישלון כוללות דחיית הרשאה, הגבלת קבוצה, `timerEvent` ללא אישור, התחברות שפג תוקפה, הגבלת קצב, חסימה מקומית של לחיצה חוזרת, שגיאת רשת או timeout. ב־timeout התוצאה אינה ידועה: ייתכן שהפקודה התקבלה לפני שהתגובה אבדה. אין ניסיון חוזר אוטומטי. גם לחיצה חוזרת שנחסמה מקומית מקבלת רשומה, עם הבהרה שלא נשלחה פקודה נוספת.
-
-בלוג האבחון של `custom_components.palgate_app.entity` נשמרים גם זמן התחלה ב־UTC, משך הבקשה, מזהה ניסיון ייחודי, `confirmed=true/false/unknown` ו־`reason`: הצלחה ברמת `INFO` וכישלון ברמת `WARNING`. לוג המערכת הרגיל עשוי להסתיר `INFO` לפי ההגדרות; יומן הפעילות מקבל את שתי התוצאות. ההודעות אינן כוללות מספר טלפון, טוקן, שם שער, מספר בקר או תוכן גולמי מהשרת. מזהה הישות המקומי מצורף כדי לקשר את הרשומה לישות.
-
-### משוב מיידי ונתונים נוספים
-
-לאחר קבלת אישור לפתיחה מופיעה הודעה קופצת קצרה: **״✅ פקודת הפתיחה אושרה בהצלחה״**. בכישלון מופיעה הודעת השגיאה הברורה של Home Assistant. המשוב עובד בכפתור ובבקר הפתיחה הקיימים; אין צורך להוסיף כרטיס מיוחד. מודול המשוב נטען אוטומטית. בדפדפן שהיה פתוח במהלך העדכון יש לרענן פעם אחת.
-
-הודעת ההצלחה נשלחת רק לדפדפנים המחוברים לאותו משתמש שביצע את הפעולה, ובתנאי שיש לו הרשאת צפייה בישות. פעולות אוטומטיות ללא משתמש אינן מקפיצות הודעות לכל הבית.
-
-נוספו ארבע ישויות אבחון לכל יציאה:
-
-- **תוצאת הפעולה האחרונה** — הודעה ברורה על ניסיון ההפעלה האחרון מתוך האינטגרציה.
-- **מועד הפעולה האחרונה** — זמן הניסיון האחרון, מוצג באזור הזמן של הממשק.
-- **זמן התגובה האחרון** — משך הבקשה במילישניות.
-- **מצב היציאה בבקר** — פעילה או מושבתת, לפי ההגדרה שהשרת מחזיר. זו אינה מדידה של פתוח/סגור.
-
-שלושת נתוני הפעולה נשמרים בין הפעלות מחדש. בהתקנה הראשונה הם יהיו לא ידועים עד לפעולה הראשונה; הם אינם מייבאים היסטוריה מהאפליקציה. דגם הבקר וגרסת הקושחה, כאשר זמינים, מוצגים בפרטי המכשיר. הגדרת היציאה מתעדכנת בקריאה בלבד פעם בחמש דקות, באמצעות אותה רשימת מכשירים מורשים. נתונים חסרים נשארים לא ידועים. אין איסוף של קודים, מפתחות בקר, מיקום או היסטוריית משתמשים אחרים.
-
-פעולת **״בדיקת הודעות ללא פתיחת שער״** (`palgate_app.test_feedback`) מאפשרת לבדוק הודעת הצלחה או כישלון דרך כלי המפתחים → פעולות. בוחרים ישות PalGate וסוג הודעה. זו הדגמת ממשק בלבד: לא נשלחת פקודת פתיחה ולא משתנים יומן הפעילות או נתוני הפעולה האחרונה.
-
-## בדיקות
+Use Python **3.14.2+** for the current Home Assistant test environment and Node **26**. Runtime syntax remains compatible with Python 3.13. The suite covers the integration and all Python tools, including the release builder, plus production JavaScript independently.
 
 ```sh
-python3 -m venv .venv
+python3.14 -m venv .venv
 .venv/bin/python -m pip install -r requirements_dev.txt
-.venv/bin/python -m pytest -q
-node --test tests/test_notifications.mjs
-.venv/bin/ruff check custom_components scripts tests
+.venv/bin/ruff check .
+.venv/bin/ruff format --check .
+.venv/bin/python -m pytest --cov --cov-report=term-missing -q
+node --test --experimental-test-coverage --test-coverage-include='custom_components/palgate_app/static/*.mjs' --test-coverage-include-all --test-coverage-lines=96 --test-coverage-branches=96 --test-coverage-functions=96 tests/test_notifications.mjs
+.venv/bin/bandit -r custom_components scripts -q
+.venv/bin/pip-audit --strict
+.venv/bin/python scripts/check_privacy.py
+gitleaks git --log-opts=HEAD --redact .
 .venv/bin/python scripts/build_release.py
 ```
 
-הבדיקות מדמות את הרשת, כולל פתיחת שער מדומה, ואינן ניגשות לחשבון אמיתי. הן בודקות חתימת SMS מסוג 0, הרשאות לפי יציאה, שמירת התחברות, מסכי ההגדרה, בדיקת אישור בוליאני מפורש, לוג לכל לחיצה, הסתרת פרטים רגישים, טיפול בשגיאות ואי־שליחה חוזרת של פעולה פיזית.
+CI enforces at least **96% combined Python statement/branch coverage** and **96% frontend lines, branches and functions**. A version tag must match the integration manifest. Release publication waits for quality, privacy and security jobs to pass. Use GitHub noreply addresses when committing.
 
-## מקורות ורישיון
+Renovate follows the Arbox Companion policy: one grouped dependency PR, pinned GitHub Actions and manual merges. Python requirements and the CI Renovate validator are included. There are no integration-specific runtime package installs; Home Assistant supplies aiohttp and cryptography.
 
-הפרוטוקול שוחזר מקובצי PalGate המקומיים שבבעלות המשתמש, תוך השוואה ל־[pylgate](https://github.com/DonutByte/pylgate) ול־[ha-palgate](https://github.com/doron1/ha-palgate). לא נכללים בפרויקט קובצי אפליקציה, מספר טלפון אמיתי או טוקן אמיתי. רישיון הפרויקט הוא GPL-3.0-or-later, כמפורט ב־[LICENSE](LICENSE).
+## License and provenance
+
+GPL-3.0-or-later; see [LICENSE](LICENSE). Protocol reconstruction used local PalGate application evidence and comparison with [pylgate](https://github.com/DonutByte/pylgate) and [ha-palgate](https://github.com/doron1/ha-palgate). Public protocol constants and synthetic test vectors are not account credentials. No application binaries or real session credentials are distributed.

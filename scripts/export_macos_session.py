@@ -14,7 +14,9 @@ import os
 import plistlib
 import pwd
 import re
-import subprocess
+
+# fixed executables and argument lists; no shell.
+import subprocess  # nosec B404
 import sys
 from pathlib import Path
 
@@ -119,7 +121,12 @@ def export_document(records: list[dict[str, str]]) -> dict[str, str | int]:
         raise ValueError("No readable PalGate app session was found; keep the app signed in")
     if values.get("tokentype") != "0":
         raise ValueError("The app does not contain an SMS session (token type 0)")
-    return {"phone": phone, "session_token": token.upper(), "token_type": 0}
+    return {
+        "phone": phone,
+        "session_token": token.upper(),
+        # This zero is the validated SMS type, not a password.
+        "token_type": 0,  # nosec B105
+    }
 
 
 def main() -> int:
@@ -129,8 +136,9 @@ def main() -> int:
     args = parser.parse_args()
     if sys.platform != "darwin":
         parser.error("This helper is for the user's local macOS PalGate app")
-    process = subprocess.run(
-        ["ps", "-p", str(args.pid), "-o", "comm="],
+    # fixed executable and separate arguments.
+    process = subprocess.run(  # nosec B603
+        ["/bin/ps", "-p", str(args.pid), "-o", "comm="],
         capture_output=True,
         text=True,
         check=True,
@@ -138,15 +146,17 @@ def main() -> int:
     if not process.endswith("/BlueGate.app/BlueGate"):
         parser.error("The PID does not refer to a PalGate app executable")
     owner_uid = int(
-        subprocess.run(
-            ["ps", "-p", str(args.pid), "-o", "uid="],
+        # fixed executable and separate arguments.
+        subprocess.run(  # nosec B603
+            ["/bin/ps", "-p", str(args.pid), "-o", "uid="],
             capture_output=True,
             text=True,
             check=True,
         ).stdout.strip()
     )
-    signature = subprocess.run(
-        ["codesign", "-dv", process],
+    # verified process path, never a shell command.
+    signature = subprocess.run(  # nosec B603
+        ["/usr/bin/codesign", "-dv", process],
         capture_output=True,
         text=True,
         check=True,
@@ -187,7 +197,7 @@ def main() -> int:
         stream.write("\n")
         if os.geteuid() == 0:
             os.fchown(stream.fileno(), owner_uid, pwd.getpwuid(owner_uid).pw_gid)
-    print(f"Saved your PalGate app session privately to {args.output}. No gate was activated.")
+    print("Saved the PalGate app session to the requested private file. No gate was activated.")
     return 0
 
 
