@@ -16,7 +16,8 @@ def compatible_mock_response(monkeypatch):
     if "stream_writer" in inspect.signature(original).parameters:
 
         def response(*args, **kwargs):
-            return original(*args, stream_writer=SimpleNamespace(output_size=0), **kwargs)
+            kwargs.setdefault("stream_writer", SimpleNamespace(output_size=0))
+            return original(*args, **kwargs)
 
         monkeypatch.setattr(aioresponses.core, "ClientResponse", response)
 

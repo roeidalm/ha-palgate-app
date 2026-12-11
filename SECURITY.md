@@ -1,21 +1,26 @@
-# Security and privacy
+# Security checks
 
-Do not attach session exports, phone numbers, gate addresses, controller IDs, Home Assistant backups or raw API responses to public issues. Revoke exposed sessions through the provider and share only redacted diagnostics.
+Do not upload session exports, real phone numbers, gate addresses, Home Assistant backups or raw account responses to public reports.
 
-## Dependency audit: 2026-12-11
+## Home Assistant's reviewed orjson mitigation
 
-The integration declares no additional runtime requirements. The isolated development environment uses Home Assistant 2026.12.2, which pins `orjson==3.13.0`. A full `pip-audit` found four upstream advisories in that package:
+Home Assistant 2026.12.2 retains `orjson==3.13.0` to satisfy dependency metadata and installs Trail of Bits' `meteorjson==3.13.0` plus `meteorjson-orjson==0.1.0`. Its official import hook redirects both `orjson` and `orjson.orjson` to the patched provider. See the [merged Home Assistant fix](https://github.com/home-assistant/core/pull/197772) and the [provider changelog](https://github.com/trailofbits/meteorjson/blob/v3.13.0/CHANGELOG.md).
 
-- [GHSA-gxwc-9pfr-x84p](https://github.com/advisories/GHSA-gxwc-9pfr-x84p)
-- [GHSA-xx49-6mph-j9xm](https://github.com/advisories/GHSA-xx49-6mph-j9xm)
-- [GHSA-8w9h-qcf8-jg86](https://github.com/advisories/GHSA-8w9h-qcf8-jg86)
-- [GHSA-x24x-6cph-g679](https://github.com/advisories/GHSA-x24x-6cph-g679)
+The original distribution remains installed. A raw `pip-audit --strict` therefore still reports its advisories and exits with status 1. The CI assessment preserves that complete report and labels the known findings **vendor-mitigated** only after verifying the exact reviewed package versions, actual Python and native module aliases, shared function bindings and an ordinary JSON round trip. It does not claim there are zero inventory findings or that the original package was removed.
 
-As of this audit, PyPI's latest orjson release was 3.13.0 and the audit database supplied no fixed version. The integration does not directly import orjson, but that does not establish that its Home Assistant host is unaffected. Do not override Home Assistant's dependency pins or suppress these findings to make CI appear clean. The security job remains blocking until a fixed upstream environment is available or an explicitly reviewed exception is adopted.
+The reviewed policy covers only CVE-2026-111182, CVE-2026-111186, CVE-2026-111189, CVE-2026-120505 and CVE-2026-120506 on orjson 3.13.0. Any other finding remains blocking. No `--ignore-vuln`, skipped packages, or filtered inventory is used in the environment scan.
 
-## Review follow-ups
+The proof also fails for changed/missing packages, an inactive hook, a wrong backend, skipped/incomplete audit data, inconsistent scanner exit codes, tool failures or expired vendor support. The temporary policy expires after **2027-05-31**, matching the [provider's support window](https://github.com/trailofbits/meteorjson#readme); it must be reviewed before then.
 
-- Replace the temporary test-only aioresponses compatibility adapter when upstream supports the current aiohttp constructor. It never changes the runtime client.
-- Consider a future Home Assistant integration test harness for full config-entry lifecycle tests. Current tests mock external HTTP, Frida and process calls; they never operate real gates.
-- UI messages currently use Hebrew. A separate localization refactor can use Home Assistant translation keys without changing command semantics.
-- Public history rewriting removes private commit identities from reachable branches. Old commit URLs, PR refs, clones and provider caches may require separate host-side cleanup.
+Every dependency audit retains its raw findings and assessment in the `dependency-security-assessment` Actions artifact for 14 days and prints the classification in the job summary.
+
+## Scanner controls
+
+CI verifies the controls before accepting a scan:
+
+- A metadata-only audit of the known vulnerable orjson version must report findings. The fixture is never installed or executed.
+- A fresh Python process with startup hooks disabled must fail mitigation verification. This checks the active protection rather than package presence alone.
+- Gitleaks must accept a clean temporary directory and reject a locally generated synthetic credential pattern. The fixture is not an issued credential; its value is never printed.
+- Unit tests ensure unknown advisories, missing reports, scanner errors, changed backends and expired mitigation cannot produce a passing result.
+
+No exploit payloads, real account credentials or gate commands are used. Integration tests block unmocked HTTP requests. The integration runtime remains unchanged by these CI tools.

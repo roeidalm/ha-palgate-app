@@ -50,13 +50,16 @@ python3.14 -m venv .venv
 .venv/bin/python -m pytest --cov --cov-report=term-missing -q
 node --test --experimental-test-coverage --test-coverage-include='custom_components/palgate_app/static/*.mjs' --test-coverage-include-all --test-coverage-lines=96 --test-coverage-branches=96 --test-coverage-functions=96 tests/test_notifications.mjs
 .venv/bin/bandit -r custom_components scripts -q
-.venv/bin/pip-audit --strict
+.venv/bin/python -m scripts.check_scanners dependencies
+.venv/bin/python -m scripts.audit_dependencies
 .venv/bin/python scripts/check_privacy.py
 gitleaks git --log-opts=HEAD --redact .
 .venv/bin/python scripts/build_release.py
 ```
 
-CI enforces at least **96% combined Python statement/branch coverage** and **96% frontend lines, branches and functions**. To publish, manually run **Checks and release** on `main` with **publish_release** enabled. The version tag and release are created only after quality, privacy and security jobs pass; a failed audit creates neither. Existing versions cannot be overwritten. Use GitHub noreply addresses when committing.
+CI enforces at least **96% combined Python statement/branch coverage** and **96% frontend lines, branches and functions**. Dependency and secret scanners must also pass positive and negative controls. Every raw dependency finding is preserved; known orjson advisories are accepted only when Home Assistant's exact, reviewed vendor mitigation is active. Unknown findings or invalid mitigation remain blocking. See [SECURITY.md](SECURITY.md).
+
+To publish, manually run **Checks and release** on `main` with **publish_release** enabled. The version tag and release are created only after quality, privacy, security and Renovate validation jobs pass; a failed check creates neither. Pushes and pull requests only check and build the candidate. Existing versions cannot be overwritten. Use GitHub noreply addresses when committing.
 
 Renovate follows the Arbox Companion policy: one grouped dependency PR, pinned GitHub Actions and manual merges. Python requirements and the CI Renovate validator are included. There are no integration-specific runtime package installs; Home Assistant supplies aiohttp and cryptography.
 

@@ -4,6 +4,7 @@ import json
 import plistlib
 import runpy
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -42,9 +43,9 @@ def fake_app(monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, "frida_tools", SimpleNamespace(__file__=str(tmp_path / "__init__.py")))
 
     def run(command, **kwargs):
-        if command[0] == "/usr/bin/codesign":
+        if Path(command[0]).name == "codesign":
             return SimpleNamespace(stderr="Identifier=com.pal-es.palgate\n")
-        if command[0] == "/bin/ps":
+        if Path(command[0]).name == "ps":
             return SimpleNamespace(
                 stdout="501" if command[-1] == "uid=" else "/Example/BlueGate.app/BlueGate"
             )
@@ -149,7 +150,7 @@ def test_macos_rejects_other_targets(fake_app, monkeypatch, guard):
     else:
 
         def run(command, **kwargs):
-            if command[0] == "/usr/bin/codesign":
+            if Path(command[0]).name == "codesign":
                 return SimpleNamespace(stderr="Identifier=unrelated\n")
             return SimpleNamespace(
                 stdout="501"
