@@ -74,15 +74,18 @@
 ## בדיקות
 
 ```sh
-python3 -m venv .venv
+python3.14 -m venv .venv
 .venv/bin/python -m pip install -r requirements_dev.txt
-.venv/bin/python -m pytest -q
+.venv/bin/python -m pytest --cov=custom_components/palgate_app --cov=scripts --cov-branch -q
 node --test tests/test_notifications.mjs
 .venv/bin/ruff check custom_components scripts tests
+.venv/bin/pip-audit --strict
 .venv/bin/python scripts/build_release.py
 ```
 
 הבדיקות מדמות את הרשת, כולל פתיחת שער מדומה, ואינן ניגשות לחשבון אמיתי. הן בודקות חתימת SMS מסוג 0, הרשאות לפי יציאה, שמירת התחברות, מסכי ההגדרה, בדיקת אישור בוליאני מפורש, לוג לכל לחיצה, הסתרת פרטים רגישים, טיפול בשגיאות ואי־שליחה חוזרת של פעולה פיזית.
+
+סביבת הבדיקות העדכנית משתמשת ב־Python 3.14.2 ומעלה וב־Node 26. ה־CI מריץ את בדיקות ה־Python והממשק, בדיקות סגנון, בדיקות פרטיות וסריקת תלויות. בקשות HTTP שלא הוגדרו כהדמיה נחסמות בבדיקות. מתאם מקומי לספריית aioresponses משלים את פרמטר stream_writer שנוסף ל־aiohttp; הוא חל על תגובות בדיקה בלבד.
 
 ## מקורות ורישיון
 
