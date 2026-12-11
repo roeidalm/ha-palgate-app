@@ -120,12 +120,11 @@ class PalGateEntity(Entity):
                 f"{description}; confirmed={confirmation}; reason={reason}; "
                 f"attempted_at={attempted_at}; duration_ms={duration_ms}; attempt_id={attempt_id}"
             )
-            # Only fixed reason text and local entity identity are logged. Never
-            # include credentials, gate names/serials, raw payloads or exceptions.
+            # Entity IDs often contain a street/address. Keep those identifiers
+            # in HA's private Activity UI, not in exported diagnostic logs.
             _LOGGER.log(
                 logging.INFO if confirmed is True else logging.WARNING,
-                "PalGate command entity=%s: %s",
-                self.entity_id,
+                "PalGate command: %s",
                 message,
             )
             async_log_entry(

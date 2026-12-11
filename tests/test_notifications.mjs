@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { showCommandResult, subscribeToCommandResults } from "../custom_components/palgate_app/static/notifications.mjs";
+import { initializeFeedback, showCommandResult, subscribeToCommandResults } from "../custom_components/palgate_app/static/notifications.mjs";
 
 test("a confirmed command shows a short native toast without invoking any action", () => {
   const events = [];
@@ -24,6 +24,43 @@ test("failures use the normal HA service error and never get a second toast", ()
   }
   showCommandResult(root, { confirmed: true });
   showCommandResult(null, { confirmed: true, message: "success" });
+  showCommandResult(root, undefined);
+});
+
+test("initialization subscribes once and locates the current root for each event", async () => {
+  let handler;
+  let subscriptions = 0;
+  const events = [];
+  const conn = { subscribeMessage: (callback) => {
+    subscriptions++;
+    handler = callback;
+    return Promise.resolve(() => {});
+  } };
+  const host = { hassConnection: Promise.resolve({ conn }) };
+  const doc = { querySelector: (selector) => {
+    assert.equal(selector, "home-assistant");
+    return { dispatchEvent: (event) => events.push(event) };
+  } };
+  const pending = initializeFeedback(host, doc);
+  assert.equal(initializeFeedback(host, doc), pending);
+  await pending;
+  handler({ confirmed: true, message: "Success", entity_id: "cover.test_gate" });
+  assert.equal(events.length, 1);
+  assert.equal(subscriptions, 1);
+  assert.equal(initializeFeedback(undefined, doc), undefined);
+  assert.equal(initializeFeedback({}, doc), undefined);
+});
+
+test("failed initialization is sanitized and allows a later retry", async (context) => {
+  const warnings = [];
+  context.mock.method(console, "warn", (message) => warnings.push(message));
+  const host = { hassConnection: Promise.reject(new Error("private fixture")) };
+  await initializeFeedback(host, {});
+  assert.equal(host.palgateAppFeedback, undefined);
+  assert.equal(warnings.length, 1);
+  assert.ok(!warnings[0].includes("private fixture"));
+  host.hassConnection = Promise.resolve({ conn: { subscribeMessage: () => Promise.resolve("subscribed") } });
+  assert.equal(await initializeFeedback(host, {}), "subscribed");
 });
 
 test("the subscription uses the filtered backend channel and reconnect defaults", async () => {

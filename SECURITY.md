@@ -24,3 +24,7 @@ CI verifies the controls before accepting a scan:
 - Unit tests ensure unknown advisories, missing reports, scanner errors, changed backends and expired mitigation cannot produce a passing result.
 
 No exploit payloads, real account credentials or gate commands are used. Integration tests block unmocked HTTP requests. The integration runtime remains unchanged by these CI tools.
+
+## Pull request history checks
+
+Pull request jobs scan the merged working tree and all commits reachable from both the base and candidate branches. Only GitHub's temporary merge metadata is excluded, after its two parents exactly match the base and head commit IDs in the GitHub event. Missing, malformed or mismatched event data falls back to scanning the entire checkout history. Ordinary local merges never receive this exception.

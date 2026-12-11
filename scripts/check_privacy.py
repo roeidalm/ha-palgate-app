@@ -1,5 +1,7 @@
 """Check tracked files and public commit identities without printing private values."""
 
+import json
+import os
 import re
 
 # fixed Git argv without shell execution.
@@ -25,6 +27,24 @@ def git(root: Path, *args: str) -> bytes:
     )
 
 
+def history_refs(root: Path) -> tuple[str, ...]:
+    """Audit both PR histories, excluding only GitHub's verified temporary merge."""
+    if os.environ.get("GITHUB_EVENT_NAME") != "pull_request":
+        return ("HEAD",)
+    try:
+        event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+        pull_request = event["pull_request"]
+        parents = (pull_request["base"]["sha"], pull_request["head"]["sha"])
+        if any(not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha) for sha in parents):
+            return ("HEAD",)
+    except (OSError, ValueError, KeyError, TypeError):
+        return ("HEAD",)
+    actual = git(root, "show", "--no-patch", "--format=%P", "HEAD").decode().split()
+    if actual != list(parents):
+        return ("HEAD",)
+    return parents
+
+
 def audit(root: Path) -> list[str]:
     """Report only rule names and tracked relative paths, never matched values."""
     findings = []
@@ -38,7 +58,7 @@ def audit(root: Path) -> list[str]:
             continue
         data = path.read_bytes()
         findings.extend(f"{name}: {rule}" for rule, pattern in RULES.items() if pattern.search(data))
-    identities = git(root, "log", "HEAD", "--format=%ae%n%ce").decode().splitlines()
+    identities = git(root, "log", *history_refs(root), "--format=%ae%n%ce").decode().splitlines()
     if any(
         not re.fullmatch(r"(?:noreply@github\.com|[^@\s]+@users\.noreply\.github\.com)", x)
         for x in identities

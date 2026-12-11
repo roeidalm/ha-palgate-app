@@ -88,6 +88,7 @@ async def test_success_is_logged_to_activity_and_logger_for_each_press(caplog, e
         assert record.levelno == logging.INFO
         assert GATE.device_id not in record.message
         assert GATE.name not in record.message
+        assert entity.entity_id not in record.message
 
 
 @pytest.mark.parametrize(
@@ -126,7 +127,7 @@ async def test_failed_press_logs_fixed_reason_and_no_secret(caplog, error, reaso
     assert result["message"] == message
     assert len(caplog.records) == 1
     assert caplog.records[0].levelno == logging.WARNING
-    for secret in (TOKEN, PHONE, GATE.name, GATE.device_id):
+    for secret in (TOKEN, PHONE, GATE.name, GATE.device_id, entity.entity_id):
         assert secret not in message + caplog.text + str(exc.value)
     if reason == "invalid_auth":
         entry.async_start_reauth.assert_called_once_with(entity.hass)

@@ -11,7 +11,9 @@ import argparse
 import json
 import os
 import re
-import subprocess
+
+# explicit argv, local emulator only; never a shell.
+import subprocess  # nosec B404
 import sys
 from pathlib import Path
 
@@ -58,7 +60,12 @@ def validate_document(value: object) -> dict[str, str | int]:
         raise ValueError("Invalid app session data")
     if type(kind) is not int or kind != 0:
         raise ValueError("Only the owner's SMS app session is supported")
-    return {"phone": phone, "session_token": token.upper(), "token_type": 0}
+    return {
+        "phone": phone,
+        "session_token": token.upper(),
+        # This zero is the validated SMS type, not a password.
+        "token_type": 0,  # nosec B105
+    }
 
 
 def main() -> int:
@@ -79,7 +86,8 @@ def main() -> int:
         import frida
         import frida_tools
 
-        result = subprocess.run(
+        # explicit caller-selected executable and argument list.
+        result = subprocess.run(  # nosec B603
             [str(args.adb), "-s", args.serial, "shell", "pidof", PACKAGE],
             capture_output=True,
             text=True,
@@ -119,7 +127,7 @@ def main() -> int:
         os.fchmod(file.fileno(), 0o600)
         json.dump(document, file, separators=(",", ":"))
         file.write("\n")
-    print(f"Saved the app session privately to {args.output}. No credentials printed.")
+    print("Saved the app session to the requested private file. No credentials printed.")
     return 0
 
 

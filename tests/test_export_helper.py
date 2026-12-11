@@ -49,7 +49,7 @@ def test_macos_permission_denial_stops_without_export(monkeypatch, tmp_path, cap
     monkeypatch.setattr(helper.sys, "argv", ["export", "--pid", "123", "--output", str(output)])
 
     def run(command, **kwargs):
-        if command[0] == "codesign":
+        if command[0] == "/usr/bin/codesign":
             return SimpleNamespace(stderr="Identifier=com.pal-es.palgate\n")
         return SimpleNamespace(
             stdout="501\n" if command[-1] == "uid=" else "/Example/BlueGate.app/BlueGate\n"

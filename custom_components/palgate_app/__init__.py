@@ -18,7 +18,7 @@ from .frontend import async_setup_frontend
 PLATFORMS = [Platform.COVER, Platform.BUTTON, Platform.SENSOR]
 
 
-@dataclass
+@dataclass(repr=False)
 class PalGateRuntime:
     client: PalGateClient
     gates: list[Gate]

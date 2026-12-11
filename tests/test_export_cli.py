@@ -64,7 +64,7 @@ def arguments(monkeypatch, helper, output, *extra):
 
 
 @pytest.mark.parametrize("helper", [android, macos])
-def test_private_export_never_prints_credentials(fake_app, monkeypatch, capsys, helper):
+def test_private_export_and_no_identifying_stdout(fake_app, monkeypatch, capsys, helper):
     arguments(monkeypatch, helper, fake_app.output)
     monkeypatch.setattr(macos.os, "geteuid", lambda: 501)
     assert helper.main() == 0
@@ -73,7 +73,7 @@ def test_private_export_never_prints_credentials(fake_app, monkeypatch, capsys, 
     assert fake_app.output.parent.stat().st_mode & 0o777 == 0o700
     fake_app.session.detach.assert_called_once()
     captured = capsys.readouterr()
-    for private in map(str, DOCUMENT.values()):
+    for private in (*map(str, DOCUMENT.values()), str(fake_app.output)):
         if len(private) > 3:
             assert private not in captured.out + captured.err
 

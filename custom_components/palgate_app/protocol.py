@@ -20,7 +20,9 @@ _TOKEN_KEY = bytes.fromhex("fad3257281290000000000003ab45a65")
 def _aes(block: bytes, key: bytes, *, decrypt: bool = False) -> bytes:
     if len(block) != 16 or len(key) != 16:
         raise ValueError("Expected a 16-byte protocol block")
-    cipher = Cipher(algorithms.AES(key), modes.ECB())
+    # Vendor-defined wire format encrypts exactly one block; changing the mode
+    # breaks interoperability. This is not a general-purpose encryption API.
+    cipher = Cipher(algorithms.AES(key), modes.ECB())  # nosec B305
     context = cipher.decryptor() if decrypt else cipher.encryptor()
     return context.update(block) + context.finalize()
 

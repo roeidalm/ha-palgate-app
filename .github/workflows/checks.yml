@@ -1,24 +1,31 @@
-name: Repository policy
+name: Checks and release
 
 on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Publish the manifest version only after every check passes
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: repository-policy-${{ github.ref }}
+  group: checks-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  integration:
-    name: Integration and frontend tests
+  quality:
+    name: Tests and 96% coverage
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # CLI integration tests validate real history, including both PR parents.
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -34,10 +41,18 @@ jobs:
       - run: >-
           python -m pytest --cov=custom_components/palgate_app --cov=scripts
           --cov-branch --cov-report=term-missing --cov-report=xml -q
-      - run: node --test tests/test_notifications.mjs
+      - name: Frontend production coverage
+        run: >-
+          node --test --experimental-test-coverage
+          --test-coverage-include='custom_components/palgate_app/static/*.mjs'
+          --test-coverage-include-all --test-coverage-lines=96
+          --test-coverage-branches=96 --test-coverage-functions=96
+          tests/test_notifications.mjs
+      - name: Build the checked candidate without publishing
+        run: python scripts/build_release.py
 
   security:
-    name: Dependency security audit
+    name: Static and dependency security
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -48,6 +63,8 @@ jobs:
           python-version: '3.15.3'
           cache: pip
       - run: python -m pip install -r requirements_dev.txt
+      - name: Static security analysis
+        run: bandit -r custom_components scripts -q
       - name: Verify dependency scanner failure controls
         run: python -m scripts.check_scanners dependencies
       - name: Audit every dependency and verify the vendor mitigation
@@ -91,3 +108,55 @@ jobs:
         with:
           node-version: '26'
       - run: npx --yes --package renovate@45.28.5 renovate-config-validator --strict renovate.json
+
+  release:
+    name: Publish checked release
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_release
+    needs: [quality, privacy, security, renovate]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14.2'
+      - run: python scripts/build_release.py
+      - name: Select the checked integration version
+        id: version
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          version = json.loads(Path('custom_components/palgate_app/manifest.json').read_text())['version']
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              output.write(f'tag=v{version}\n')
+          PY
+      - name: Refuse to overwrite an existing version
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set +e
+          git ls-remote --exit-code --tags origin "refs/tags/$RELEASE_TAG"
+          tag_status=$?
+          set -e
+          if [ "$tag_status" -eq 0 ]; then
+            echo '::error::This version is already tagged; bump the manifest instead.'
+            exit 1
+          fi
+          if [ "$tag_status" -ne 2 ]; then
+            exit "$tag_status"
+          fi
+      - run: cd dist && sha256sum palgate_app-*.zip > SHA256SUMS
+      - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          files: |
+            dist/palgate_app-*.zip
+            dist/SHA256SUMS
+          fail_on_unmatched_files: true
+          generate_release_notes: true
