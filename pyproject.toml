@@ -11,3 +11,13 @@ line-length = 110
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "ASYNC"]
 
+[tool.coverage.run]
+branch = true
+source = ["custom_components/palgate_app", "scripts"]
+relative_files = true
+
+[tool.coverage.report]
+fail_under = 96
+precision = 2
+show_missing = true
+
