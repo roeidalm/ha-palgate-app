@@ -79,7 +79,8 @@ python3.14 -m venv .venv
 .venv/bin/python -m pytest --cov=custom_components/palgate_app --cov=scripts --cov-branch -q
 node --test tests/test_notifications.mjs
 .venv/bin/ruff check custom_components scripts tests
-.venv/bin/pip-audit --strict
+.venv/bin/python -m scripts.check_scanners dependencies
+.venv/bin/python -m scripts.audit_dependencies
 .venv/bin/python scripts/build_release.py
 ```
 
@@ -88,6 +89,8 @@ node --test tests/test_notifications.mjs
 סביבת הבדיקות העדכנית משתמשת ב־Python 3.14.2 ומעלה וב־Node 26. ה־CI מריץ את בדיקות ה־Python והממשק, בדיקות סגנון, בדיקות פרטיות וסריקת תלויות. בקשות HTTP שלא הוגדרו כהדמיה נחסמות בבדיקות. מתאם מקומי לספריית aioresponses משלים את פרמטר stream_writer שנוסף ל־aiohttp; הוא חל על תגובות בדיקה בלבד.
 
 נדרש כיסוי Python משולב של לפחות 96% לשורות ולענפים, כולל האינטגרציה וכלי העזר. ירידה מהסף מכשילה את ה־CI.
+
+סריקת התלויות שומרת את כל ממצאי pip-audit בדוח, כולל ארבעת ממצאי orjson. ה־CI מאמת שהתיקון הרשמי של Home Assistant מפנה את הייבוא למימוש meteorjson המתוקן. אם ההגנה חסרה, גרסאותיה השתנו, תוקפה פג או מופיע ממצא לא מוכר — הבדיקה נכשלת. בדיקות הבקרה מאמתות שהסורק מזהה חבילה פגיעה בלי להתקין אותה, ושההגנה אינה מאושרת כשמנגנון ההפניה כבוי. ראו [SECURITY.md](SECURITY.md).
 
 ## מקורות ורישיון
 
