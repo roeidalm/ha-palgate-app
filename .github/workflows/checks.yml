@@ -107,13 +107,13 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26'
-      - run: npx --yes --package renovate@45.28.5 renovate-config-validator --strict renovate.json
+      - run: npx --yes --package renovate@45.30.3 renovate-config-validator --strict renovate.json
 
   release:
     name: Publish checked release
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_release
     needs: [quality, privacy, security, renovate]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: write
     steps:
@@ -122,7 +122,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.14.2'
+          python-version: '3.15.3'
       - run: python scripts/build_release.py
       - name: Select the checked integration version
         id: version
