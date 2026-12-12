@@ -7,6 +7,7 @@ import re
 import secrets
 import time
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
@@ -63,6 +64,14 @@ class PermissionDenied(PalGateError):
     """The account cannot perform the requested action."""
 
 
+class NearbyOnly(PermissionDenied):
+    """Remote opening is not permitted; no cloud command was sent."""
+
+
+class MetadataUnavailable(CannotConnect):
+    """Current permissions could not be verified; no command was sent."""
+
+
 class RateLimited(PalGateError):
     """The vendor asks the client to wait."""
 
@@ -97,10 +106,37 @@ class Gate:
     model: str | None = None
     firmware: str | None = None
     output_disabled: bool | None = None
+    sim_status: str | None = None
+    sim_expires_at: datetime | None = None
+    local_only: bool | None = None
+    latch_active: bool | None = None
+    latch_allowed: bool | None = None
 
     @property
     def unique_id(self) -> str:
         return f"{self.device_id}_{self.output}"
+
+
+def _optional_bool(value: Any) -> bool | None:
+    return value if type(value) is bool else None
+
+
+def _sim_status(value: Any) -> str | None:
+    """The official app recognizes exactly 'activated'; never expose raw text."""
+    if not isinstance(value, str) or not re.fullmatch(r"[a-z_]{1,32}", value):
+        return None
+    return "active" if value == "activated" else "not_reported_active"
+
+
+def _sim_expiry(value: Any) -> datetime | None:
+    """SIM subscription expiry, not the user's access deadline or gate position."""
+    if not isinstance(value, str) or len(value) > 64:
+        return None
+    try:
+        timestamp = datetime.fromisoformat(value)
+        return timestamp.astimezone(UTC) if timestamp.tzinfo is not None else None
+    except (ValueError, OverflowError):
+        return None
 
 
 class PalGateClient:
@@ -258,6 +294,9 @@ class PalGateClient:
             device_id = device.get("id")
             if not isinstance(device_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", device_id):
                 continue
+            sim_status = _sim_status(device.get("simStatus"))
+            sim_expires_at = _sim_expiry(device.get("validUntil"))
+            local_only = _optional_bool(device.get("localOnly"))
             for key, permitted in device.items():
                 match = re.fullmatch(r"output([1-9][0-9]*)", key)
                 if match and permitted is True:
@@ -279,7 +318,12 @@ class PalGateClient:
                                 and 0 < len(str(version)) <= 32
                                 else None
                             ),
-                            output_disabled=disabled if isinstance(disabled, bool) else None,
+                            output_disabled=_optional_bool(disabled),
+                            sim_status=sim_status,
+                            sim_expires_at=sim_expires_at,
+                            local_only=local_only,
+                            latch_active=_optional_bool(device.get(f"output{output}LatchStatus")),
+                            latch_allowed=_optional_bool(device.get(f"output{output}Latch")),
                         )
                     )
         return gates
@@ -292,6 +336,8 @@ class PalGateClient:
             or gate.output < 1
         ):
             raise ValueError("Invalid gate")
+        if gate.local_only is True:
+            raise NearbyOnly("Remote opening is not permitted for this account; no command was sent")
         key = gate.unique_id
         # Check before the first await: a second press must never queue behind
         # a slow/timed-out physical command and run later without a fresh press.

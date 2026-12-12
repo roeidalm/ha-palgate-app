@@ -2,6 +2,8 @@
 
 Do not upload session exports, real phone numbers, gate addresses, Home Assistant backups or raw account responses to public reports.
 
+Downloaded integration diagnostics use an explicit aggregate-only allowlist. They never serialize config-entry data, runtime credentials, raw vendor responses or exception messages. Controller/output identities, locations and user details stay in Home Assistant's private configuration and device UI. Nearby-only access is respected: when present in the current metadata, the integration refuses cloud opening locally without sending a command.
+
 ## Home Assistant's reviewed orjson mitigation
 
 Home Assistant 2026.12.2 retains `orjson==3.13.0` to satisfy dependency metadata and installs Trail of Bits' `meteorjson==3.13.0` plus `meteorjson-orjson==0.1.0`. Its official import hook redirects both `orjson` and `orjson.orjson` to the patched provider. See the [merged Home Assistant fix](https://github.com/home-assistant/core/pull/197772) and the [provider changelog](https://github.com/trailofbits/meteorjson/blob/v3.13.0/CHANGELOG.md).

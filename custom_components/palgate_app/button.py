@@ -5,7 +5,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import PalGateConfigEntry
-from .entity import PalGateEntity
+from .entity import PalGateCoordinatorEntity
 
 
 async def async_setup_entry(
@@ -16,7 +16,7 @@ async def async_setup_entry(
     async_add_entities(PalGateButton(entry, gate) for gate in entry.runtime_data.gates)
 
 
-class PalGateButton(PalGateEntity, ButtonEntity):
+class PalGateButton(PalGateCoordinatorEntity, ButtonEntity):
     _attr_translation_key = "pulse"
     _attr_entity_registry_enabled_default = False
 

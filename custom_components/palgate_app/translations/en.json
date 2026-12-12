@@ -64,6 +64,34 @@
       "pulse": {
         "name": "Gate pulse"
       }
+    },
+    "sensor": {
+      "sim_status": {
+        "name": "SIM status",
+        "state": {
+          "active": "Active",
+          "not_reported_active": "Not reported active"
+        }
+      },
+      "sim_expires_at": {
+        "name": "SIM subscription expires"
+      }
+    },
+    "binary_sensor": {
+      "nearby_only": {
+        "name": "Nearby-only access",
+        "state": {
+          "on": "Nearby only",
+          "off": "No proximity restriction"
+        }
+      },
+      "relay_latched": {
+        "name": "Relay held",
+        "state": {
+          "on": "Relay held",
+          "off": "Relay not held"
+        }
+      }
     }
   }
 }

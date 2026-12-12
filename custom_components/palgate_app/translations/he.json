@@ -64,6 +64,34 @@
       "pulse": {
         "name": "הפעלת שער"
       }
+    },
+    "sensor": {
+      "sim_status": {
+        "name": "מצב ה־SIM",
+        "state": {
+          "active": "פעיל",
+          "not_reported_active": "לא מדווח כפעיל"
+        }
+      },
+      "sim_expires_at": {
+        "name": "תוקף חבילת ה־SIM"
+      }
+    },
+    "binary_sensor": {
+      "nearby_only": {
+        "name": "מגבלת פתיחה מקרוב",
+        "state": {
+          "on": "מקרוב בלבד",
+          "off": "ללא מגבלת קרבה"
+        }
+      },
+      "relay_latched": {
+        "name": "החזקת ממסר פעילה",
+        "state": {
+          "on": "הממסר בהחזקה",
+          "off": "הממסר אינו בהחזקה"
+        }
+      }
     }
   }
 }

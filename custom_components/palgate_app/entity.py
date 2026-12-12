@@ -9,6 +9,7 @@ from homeassistant.components.logbook import async_log_entry
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import PalGateConfigEntry
 from .client import (
@@ -17,6 +18,8 @@ from .client import (
     CommandThrottled,
     Gate,
     InvalidAuth,
+    MetadataUnavailable,
+    NearbyOnly,
     PalGateError,
     PermissionDenied,
     RateLimited,
@@ -30,13 +33,15 @@ _LOGGER = logging.getLogger(__name__)
 _ACTIVITY_MESSAGES = {
     "confirmed": "פקודת הפתיחה אושרה בהצלחה",
     "invalid_auth": "ההתחברות ל־PalGate פגה. יש להתחבר מחדש",
-    "group_violation": "הפתיחה לא אושרה בגלל מגבלת הרשאה בקבוצה",
-    "timer_event": "לא התקבל אישור לפתיחה מ־PalGate",
+    "group_violation": "הפתיחה לא אושרה בגלל מגבלת יום או שעה בקבוצה",
+    "timer_event": "טיימר או שעון שבת פעיל. פתיחת השער לא אושרה",
     "not_confirmed": "PalGate לא אישר את פקודת הפתיחה",
     "invalid_confirmation": "לא התקבל אישור תקין לפתיחה מ־PalGate",
     "local_throttle": "לחיצה חוזרת נחסמה. לא נשלחה פקודה נוספת",
     "rate_limited": "בוצעו יותר מדי בקשות. יש להמתין לפני ניסיון נוסף",
     "permission_denied": "אין לחשבון הרשאה לפתוח את השער",
+    "nearby_only": "פתיחה מרחוק אינה מורשית. לא נשלחה פקודת פתיחה",
+    "metadata_unavailable": "מידע ההרשאות אינו זמין. לא נשלחה פקודת פתיחה",
     "timeout": "לא התקבלה תשובה בזמן. לא ניתן לדעת אם פקודת הפתיחה בוצעה",
     "network_error": "שגיאת תקשורת עם PalGate. לא התקבל אישור לפתיחה",
     "api_error": "PalGate דחה את בקשת הפתיחה",
@@ -45,13 +50,15 @@ _ACTIVITY_MESSAGES = {
 }
 _FAILURE_MESSAGES = {
     "invalid_auth": "PalGate authentication expired; sign in again",
-    "group_violation": "PalGate reported a group restriction",
-    "timer_event": "PalGate reported a timer event without command confirmation",
+    "group_violation": "PalGate reported a group day or time restriction",
+    "timer_event": "PalGate reported an active timer without command confirmation",
     "not_confirmed": "PalGate did not confirm the command; physical outcome is unknown",
     "invalid_confirmation": "PalGate returned no valid confirmation; physical outcome is unknown",
     "local_throttle": "Repeated press blocked locally; no additional command was sent",
     "rate_limited": "PalGate rate limit reached; wait before retrying",
     "permission_denied": "PalGate denied this command for the account",
+    "nearby_only": "Nearby-only access; no cloud command was sent",
+    "metadata_unavailable": "Current permissions unavailable; no command was sent",
     "timeout": "PalGate request timed out; physical outcome is unknown",
     "network_error": "Could not complete the PalGate request; physical outcome is unknown",
     "api_error": "PalGate rejected the request",
@@ -75,6 +82,9 @@ class PalGateEntity(Entity):
             name=gate.name,
         )
 
+    def _current_gate(self) -> Gate | None:
+        return self._gate
+
     async def _pulse(self) -> None:
         attempt_id = uuid4().hex[:12]
         attempted_at = datetime.now(UTC).isoformat()
@@ -82,7 +92,12 @@ class PalGateEntity(Entity):
         reason = "interrupted"
         confirmed: bool | None = None
         try:
-            await self._entry.runtime_data.client.open_gate(self._gate)
+            gate = self._current_gate()
+            if gate is None:
+                raise PermissionDenied("The output is no longer authorized for this account")
+            if not self.available:
+                raise MetadataUnavailable("Could not verify current PalGate permissions")
+            await self._entry.runtime_data.client.open_gate(gate)
             confirmed = True
             reason = "confirmed"
         except PalGateError as exc:
@@ -96,8 +111,12 @@ class PalGateEntity(Entity):
                 reason = "local_throttle"
             elif isinstance(exc, RateLimited):
                 reason = "rate_limited"
+            elif isinstance(exc, NearbyOnly):
+                reason = "nearby_only"
             elif isinstance(exc, PermissionDenied):
                 reason = "permission_denied"
+            elif isinstance(exc, MetadataUnavailable):
+                reason = "metadata_unavailable"
             elif isinstance(exc, RequestTimedOut):
                 reason = "timeout"
             elif isinstance(exc, CannotConnect):
@@ -148,3 +167,27 @@ class PalGateEntity(Entity):
                 },
                 context=self._context,
             )
+
+
+class PalGateCoordinatorEntity(CoordinatorEntity, PalGateEntity):
+    """Use current permissions, with controller or individual-output lookup."""
+
+    def __init__(self, entry: PalGateConfigEntry, gate: Gate, *, per_controller: bool = False) -> None:
+        CoordinatorEntity.__init__(self, entry.runtime_data.coordinator)
+        PalGateEntity.__init__(self, entry, gate)
+        self._per_controller = per_controller
+
+    def _current_gate(self) -> Gate | None:
+        return next(
+            (
+                gate
+                for gate in self.coordinator.data or ()
+                if gate.device_id == self._gate.device_id
+                and (self._per_controller or gate.output == self._gate.output)
+            ),
+            None,
+        )
+
+    @property
+    def available(self) -> bool:
+        return super().available and self._current_gate() is not None

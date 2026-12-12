@@ -15,7 +15,7 @@ from .const import CONF_PHONE, CONF_SESSION_TOKEN
 from .coordinator import PalGateMetadataCoordinator
 from .frontend import async_setup_frontend
 
-PLATFORMS = [Platform.COVER, Platform.BUTTON, Platform.SENSOR]
+PLATFORMS = [Platform.COVER, Platform.BUTTON, Platform.SENSOR, Platform.BINARY_SENSOR]
 
 
 @dataclass(repr=False)

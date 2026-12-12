@@ -28,6 +28,16 @@ The optional export helpers under `scripts/` read only an already authenticated 
 
 To preview success/failure notifications without sending a command, use **PalGate App Session: בדיקת הודעות ללא פתיחת שער** (`palgate_app.test_feedback`) in Developer tools → Actions. Previewing does not change command history or last-operation sensors. Refresh an already open browser after upgrading frontend feedback.
 
+## Read-only diagnostics (0.1.6)
+
+The device page adds SIM status, SIM subscription expiry and the nearby-only restriction once per controller, plus relay-held status for each permitted output. The relay entity's `latch_allowed` attribute reports whether the account may hold that relay. These diagnostic entities share the existing five-minute device-list refresh; they do not add polling requests, dashboard controls or proactive notifications.
+
+SIM status is **Active** only when PalGate reports `activated`. Other well-formed status codes are shown as **Not reported active**, without exposing raw text. Missing or malformed optional data stays unknown. SIM status does not measure controller connectivity, and the SIM expiry is not the user's access deadline. A held relay does not establish that the physical gate is open. The cloud listing does not provide a physical position or Bluetooth signal strength.
+
+Controls use current output permissions and become unavailable when metadata refresh fails or the output is no longer present. A nearby-only restriction blocks cloud opening locally and records the attempt without sending an opening command. Group day/time restrictions and an active timer have separate readable failure messages. Existing entity IDs, service names and restored last-command values are preserved.
+
+Home Assistant's **Download diagnostics** provides only the integration version, loaded state, refresh health, fixed error categories and aggregate counts. It does not read the saved credentials or export controller IDs, entity IDs, names, addresses, exact expiry dates, exception text or raw responses. The existing output and last-command sensors remain available alongside the new diagnostics.
+
 ## Privacy
 
 Treat the session file and Home Assistant backups like passwords. Never upload them to GitHub or issue reports. The integration needs the phone and session token in Home Assistant's private configuration storage; imported temporary uploads are deleted after reading.

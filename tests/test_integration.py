@@ -98,7 +98,12 @@ async def test_reauth_cannot_change_account():
 
 
 async def test_cover_has_no_invented_position_and_no_close():
-    entry = SimpleNamespace(runtime_data=SimpleNamespace(client=SimpleNamespace(open_gate=AsyncMock())))
+    entry = SimpleNamespace(
+        runtime_data=SimpleNamespace(
+            client=SimpleNamespace(open_gate=AsyncMock()),
+            coordinator=SimpleNamespace(data=[Gate("4G123456789", 1, "Gate")], last_update_success=True),
+        )
+    )
     gate = PalGateCover(entry, Gate("4G123456789", 1, "Gate"))
     gate.hass = MagicMock()
     assert gate.is_closed is None
@@ -109,7 +114,10 @@ async def test_cover_has_no_invented_position_and_no_close():
 
 async def test_action_auth_failure_starts_reauth():
     entry = SimpleNamespace(
-        runtime_data=SimpleNamespace(client=SimpleNamespace(open_gate=AsyncMock(side_effect=InvalidAuth()))),
+        runtime_data=SimpleNamespace(
+            client=SimpleNamespace(open_gate=AsyncMock(side_effect=InvalidAuth())),
+            coordinator=SimpleNamespace(data=[Gate("4G123456789", 1, "Gate")], last_update_success=True),
+        ),
         async_start_reauth=MagicMock(),
     )
     gate = PalGateCover(entry, Gate("4G123456789", 1, "Gate"))
