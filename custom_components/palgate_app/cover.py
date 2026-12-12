@@ -7,7 +7,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import PalGateConfigEntry
-from .entity import PalGateEntity
+from .entity import PalGateCoordinatorEntity
 
 
 async def async_setup_entry(
@@ -18,7 +18,7 @@ async def async_setup_entry(
     async_add_entities(PalGateCover(entry, gate) for gate in entry.runtime_data.gates)
 
 
-class PalGateCover(PalGateEntity, CoverEntity):
+class PalGateCover(PalGateCoordinatorEntity, CoverEntity):
     _attr_name = None
     _attr_device_class = CoverDeviceClass.GATE
     _attr_supported_features = CoverEntityFeature.OPEN

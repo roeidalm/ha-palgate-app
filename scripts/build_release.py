@@ -15,12 +15,14 @@ RELEASE_FILES = (
         f"{COMPONENT}/{name}"
         for name in (
             "__init__.py",
+            "binary_sensor.py",
             "button.py",
             "client.py",
             "config_flow.py",
             "const.py",
             "coordinator.py",
             "cover.py",
+            "diagnostics.py",
             "entity.py",
             "frontend.py",
             "protocol.py",

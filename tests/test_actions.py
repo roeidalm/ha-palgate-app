@@ -35,7 +35,12 @@ GATE = Gate("4G123456789", 1, "Private gate name")
 
 
 def make_entity(client, entity_type=PalGateCover):
-    entry = SimpleNamespace(runtime_data=SimpleNamespace(client=client), async_start_reauth=MagicMock())
+    entry = SimpleNamespace(
+        runtime_data=SimpleNamespace(
+            client=client, coordinator=SimpleNamespace(data=[GATE], last_update_success=True)
+        ),
+        async_start_reauth=MagicMock(),
+    )
     entity = entity_type(entry, GATE)
     entity.hass = MagicMock()
     entity.entity_id = "cover.test_gate" if entity_type is PalGateCover else "button.test_gate"
@@ -144,9 +149,9 @@ async def test_http_response_is_classified_and_second_press_is_logged_without_se
                 re.compile(re.escape(BASE_URL) + r"/device/.*/open-gate.*"),
                 payload={"confirmed": False, "groupViolation": True, "msg": TOKEN + PHONE},
             )
-            with pytest.raises(HomeAssistantError, match="מגבלת הרשאה בקבוצה"):
+            with pytest.raises(HomeAssistantError, match="מגבלת יום או שעה בקבוצה"):
                 await entity.async_open_cover()
-            assert activity_data(entity) == "הפתיחה לא אושרה בגלל מגבלת הרשאה בקבוצה"
+            assert activity_data(entity) == "הפתיחה לא אושרה בגלל מגבלת יום או שעה בקבוצה"
             assert "reason=group_violation;" in caplog.records[-1].message
             with pytest.raises(HomeAssistantError, match="לחיצה חוזרת נחסמה"):
                 await entity.async_open_cover()

@@ -247,7 +247,7 @@ async def test_setup_and_platform_entity_counts(monkeypatch):
     assert await palgate_app.async_setup(MagicMock(), {})
     setup.assert_awaited_once()
     entry = SimpleNamespace(runtime_data=SimpleNamespace(gates=[GATE], coordinator=MagicMock()))
-    for platform, count in [(button, 1), (cover, 1), (sensor, 4)]:
+    for platform, count in [(button, 1), (cover, 1), (sensor, 6)]:
         add = MagicMock()
         await platform.async_setup_entry(MagicMock(), entry, add)
         assert len(list(add.call_args.args[0])) == count

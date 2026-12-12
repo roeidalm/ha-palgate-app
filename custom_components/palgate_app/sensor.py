@@ -5,17 +5,20 @@ from datetime import datetime
 from homeassistant.components.sensor import RestoreSensor, SensorDeviceClass, SensorEntity
 from homeassistant.const import EntityCategory, UnitOfTime
 from homeassistant.core import Event, callback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import EVENT_COMMAND_RESULT
-from .entity import PalGateEntity
+from .entity import PalGateCoordinatorEntity, PalGateEntity
 
 
 async def async_setup_entry(hass, entry, async_add_entities) -> None:
     entities = []
+    controllers = set()
     for gate in entry.runtime_data.gates:
         entities.extend(PalGateCommandSensor(entry, gate, key) for key in ("result", "time", "duration"))
         entities.append(PalGateOutputSensor(entry, gate))
+        if gate.device_id not in controllers:
+            controllers.add(gate.device_id)
+            entities.extend(PalGateSimSensor(entry, gate, key) for key in ("status", "expires_at"))
     async_add_entities(entities)
 
 
@@ -62,7 +65,7 @@ class PalGateCommandSensor(PalGateEntity, RestoreSensor):
         self.async_write_ha_state()
 
 
-class PalGateOutputSensor(CoordinatorEntity, PalGateEntity, SensorEntity):
+class PalGateOutputSensor(PalGateCoordinatorEntity, SensorEntity):
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_name = "מצב היציאה בבקר"
     _attr_icon = "mdi:electric-switch"
@@ -70,16 +73,8 @@ class PalGateOutputSensor(CoordinatorEntity, PalGateEntity, SensorEntity):
     _attr_options = ["פעילה", "מושבתת"]
 
     def __init__(self, entry, gate) -> None:
-        CoordinatorEntity.__init__(self, entry.runtime_data.coordinator)
-        PalGateEntity.__init__(self, entry, gate)
+        super().__init__(entry, gate)
         self._attr_unique_id = f"{gate.unique_id}_output_status"
-
-    def _current_gate(self):
-        return next((gate for gate in self.coordinator.data if gate.unique_id == self._gate.unique_id), None)
-
-    @property
-    def available(self) -> bool:
-        return super().available and self._current_gate() is not None
 
     @property
     def native_value(self) -> str | None:
@@ -87,3 +82,28 @@ class PalGateOutputSensor(CoordinatorEntity, PalGateEntity, SensorEntity):
         if gate is None or gate.output_disabled is None:
             return None
         return "מושבתת" if gate.output_disabled else "פעילה"
+
+
+class PalGateSimSensor(PalGateCoordinatorEntity, SensorEntity):
+    """SIM subscription data shared by every permitted output of a controller."""
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, entry, gate, key: str) -> None:
+        super().__init__(entry, gate, per_controller=True)
+        self._key = key
+        self._attr_unique_id = f"{gate.device_id}_sim_{key}"
+        self._attr_translation_key = f"sim_{key}"
+        self._attr_icon = "mdi:sim" if key == "status" else "mdi:calendar-clock"
+        if key == "status":
+            self._attr_device_class = SensorDeviceClass.ENUM
+            self._attr_options = ["active", "not_reported_active"]
+        else:
+            self._attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    @property
+    def native_value(self) -> str | datetime | None:
+        gate = self._current_gate()
+        if gate is None:
+            return None
+        return gate.sim_status if self._key == "status" else gate.sim_expires_at
